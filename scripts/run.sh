@@ -27,7 +27,7 @@ log "Starting app: $CMD"
 
 case "$CMD" in
   dev)
-    exec npx concurrently "npm run server:exec" "vite"
+    exec node scripts/dev-dual.mjs
     ;;
   server)
     exec node server/index.js

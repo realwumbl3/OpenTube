@@ -5,7 +5,9 @@
   "type": "module",
   "scripts": {
     "dev": "node scripts/launch-dev.mjs",
-    "dev:app": "concurrently \"npm run server:exec\" \"vite\"",
+    "dev:app": "node scripts/dev-dual.mjs",
+    "prepare:vite": "vite optimize",
+    "postinstall": "vite optimize || true",
     "server": "node scripts/launch-server.mjs",
     "server:exec": "node server/index.js",
     "build": "vite build",

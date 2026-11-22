@@ -3976,3 +3976,155 @@ a.channel-avatar.channel-link:hover {
   flex-shrink: 0;
   white-space: nowrap;
 }
+
+.watch-party {
+  background: var(--surface-elevated, #212121);
+  border-radius: 12px;
+  padding: 14px 16px;
+  margin-bottom: 16px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.watch-party__title {
+  margin: 0 0 8px;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.watch-party__lead {
+  margin: 0 0 12px;
+  font-size: 0.8125rem;
+  color: var(--text-muted, #aaa);
+  line-height: 1.45;
+}
+
+.watch-party__start {
+  width: 100%;
+}
+
+.watch-party__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.watch-party__live-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #3ea6ff;
+  box-shadow: 0 0 8px rgba(62, 166, 255, 0.8);
+  animation: go-live-pulse 1.5s ease-in-out infinite;
+}
+
+.watch-party__meta {
+  margin-bottom: 10px;
+}
+
+.watch-party__code {
+  margin: 0 0 6px;
+  font-size: 0.75rem;
+  color: var(--text-muted, #aaa);
+}
+
+.watch-party__code code {
+  font-family: ui-monospace, monospace;
+  color: var(--text, #f1f1f1);
+}
+
+.watch-party__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+.watch-party__leave {
+  color: #ff8a80;
+}
+
+.watch-party__role {
+  margin: 0 0 10px;
+  font-size: 0.75rem;
+  color: var(--text-muted, #aaa);
+}
+
+.watch-party__members {
+  list-style: none;
+  margin: 0 0 12px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 120px;
+  overflow-y: auto;
+}
+
+.watch-party__member {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.8125rem;
+}
+
+.watch-party__avatar {
+  width: 28px;
+  height: 28px;
+  font-size: 0.75rem;
+}
+
+.watch-party__chat {
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  padding-top: 10px;
+}
+
+.watch-party__messages {
+  list-style: none;
+  margin: 0 0 10px;
+  padding: 0;
+  max-height: 200px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.watch-party__message-author {
+  font-weight: 600;
+  font-size: 0.75rem;
+  margin-right: 6px;
+}
+
+.watch-party__message-time {
+  font-size: 0.6875rem;
+  color: var(--text-muted, #aaa);
+}
+
+.watch-party__message-text {
+  margin: 4px 0 0;
+  font-size: 0.8125rem;
+  line-height: 1.4;
+  word-break: break-word;
+}
+
+.watch-party__chat-form {
+  display: flex;
+  gap: 8px;
+}
+
+.watch-party__chat-input {
+  flex: 1;
+  min-width: 0;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(0, 0, 0, 0.25);
+  color: inherit;
+  padding: 8px 10px;
+  font-size: 0.8125rem;
+}
+
+.watch-party__chat-form .btn-primary {
+  flex-shrink: 0;
+  padding: 0 12px;
+  height: 36px;
+}

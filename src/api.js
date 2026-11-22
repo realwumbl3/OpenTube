@@ -150,3 +150,30 @@ export const reorderWatchLater = (videoIds) =>
     method: 'PUT',
     body: JSON.stringify({ videoIds }),
   })
+
+export const createWatchParty = (videoId) =>
+  api('/api/watch-party', {
+    method: 'POST',
+    body: JSON.stringify({ videoId }),
+  })
+
+export const joinWatchParty = (partyId) =>
+  api(`/api/watch-party/${encodeURIComponent(partyId)}/join`, { method: 'POST' })
+
+export const leaveWatchParty = (partyId) =>
+  api(`/api/watch-party/${encodeURIComponent(partyId)}/leave`, { method: 'POST' })
+
+export const pollWatchParty = (partyId, since = 0) =>
+  api(`/api/watch-party/${encodeURIComponent(partyId)}/poll?since=${encodeURIComponent(String(since))}`)
+
+export const pushWatchPartyPlayback = (partyId, body) =>
+  api(`/api/watch-party/${encodeURIComponent(partyId)}/playback`, {
+    method: 'POST',
+    body: JSON.stringify(body),
+  })
+
+export const postWatchPartyChat = (partyId, text) =>
+  api(`/api/watch-party/${encodeURIComponent(partyId)}/chat`, {
+    method: 'POST',
+    body: JSON.stringify({ text }),
+  })

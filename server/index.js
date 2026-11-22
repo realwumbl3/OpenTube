@@ -60,7 +60,6 @@ import {
   voteVideoPoll,
   } from './store.js'
 import { processVideo, formatDuration } from './videoProcessor.js'
-import { ensureDemoSeed } from './seed.js'
 import {
   touchBroadcaster,
   viewerJoinLive,
@@ -70,7 +69,17 @@ import {
   drainViewerSignals,
   drainAllBroadcasterSignals,
 } from './liveSignaling.js'
+import {
+  createWatchParty,
+  getWatchParty,
+  joinWatchParty,
+  leaveWatchParty,
+  setWatchPartyPlayback,
+  addWatchPartyChat,
+  pollWatchParty,
+} from './watchParty.js'
 
+const bootStart = Date.now()
 const app = express()
 const PORT = 3001
 /** Public dev URL for the SPA; API routes on this origin are proxied to PORT. */
@@ -446,9 +455,100 @@ app.post('/api/live/:videoId/webrtc/viewer/:peerId/signal', (req, res) => {
   })
   if (!ok) return res.status(404).json({ error: 'Unknown session' })
   res.json({ ok: true })
-})
+  })
 
-app.get('/api/watch-later', requireAuth, (req, res) => {
+  function assertWatchPartyAccess(req, res, partyId) {
+  const party = getWatchParty(partyId)
+  if (!party) {
+    res.status(404).json({ error: 'Party not found' })
+    return null
+  }
+  const v = getVideoById(party.videoId)
+  if (!v || v.status !== 'ready') {
+    res.status(404).json({ error: 'Video unavailable' })
+    return null
+  }
+  const sessionUser = getUserFromSession(req)
+  if (!sessionUser) {
+    res.status(401).json({ error: 'Not signed in' })
+    return null
+  }
+  if (!canViewVideo(v, sessionUser.id)) {
+    res.status(404).json({ error: 'Not found' })
+    return null
+  }
+  return { party, v, sessionUser }
+  }
+
+  app.post('/api/watch-party', requireAuth, (req, res) => {
+  const videoId = req.body?.videoId
+  if (!videoId) return res.status(400).json({ error: 'videoId required' })
+  const v = getVideoById(videoId)
+  if (!v || v.status !== 'ready') return res.status(404).json({ error: 'Video not ready' })
+  if (!canViewVideo(v, req.user.id)) return res.status(404).json({ error: 'Not found' })
+  const { partyId, state } = createWatchParty({
+    videoId,
+    hostUserId: req.user.id,
+    hostDisplayName: req.user.display_name,
+  })
+  res.status(201).json({ partyId, ...state })
+  })
+
+  app.post('/api/watch-party/:partyId/join', requireAuth, (req, res) => {
+  const ctx = assertWatchPartyAccess(req, res, req.params.partyId)
+  if (!ctx) return
+  if (ctx.party.videoId !== ctx.v.id) {
+    return res.status(400).json({ error: 'Party is for a different video' })
+  }
+  const result = joinWatchParty(req.params.partyId, req.user.id, req.user.display_name)
+  if (result.error) return res.status(404).json({ error: 'Party not found' })
+  res.json(result.state)
+  })
+
+  app.post('/api/watch-party/:partyId/leave', requireAuth, (req, res) => {
+  const ctx = assertWatchPartyAccess(req, res, req.params.partyId)
+  if (!ctx) return
+  const result = leaveWatchParty(req.params.partyId, req.user.id)
+  res.json(result)
+  })
+
+  app.get('/api/watch-party/:partyId/poll', requireAuth, (req, res) => {
+  const ctx = assertWatchPartyAccess(req, res, req.params.partyId)
+  if (!ctx) return
+  const since = parseInt(req.query.since, 10) || 0
+  const result = pollWatchParty(req.params.partyId, req.user.id, since)
+  if (result.error) return res.status(404).json({ error: 'Party not found' })
+  res.json(result)
+  })
+
+  app.post('/api/watch-party/:partyId/playback', requireAuth, (req, res) => {
+  const ctx = assertWatchPartyAccess(req, res, req.params.partyId)
+  if (!ctx) return
+  const result = setWatchPartyPlayback(req.params.partyId, req.user.id, {
+    playing: req.body?.playing,
+    currentTime: req.body?.currentTime,
+  })
+  if (result.error === 'forbidden') return res.status(403).json({ error: 'Only the host can control playback' })
+  if (result.error) return res.status(404).json({ error: 'Party not found' })
+  res.json(result)
+  })
+
+  app.post('/api/watch-party/:partyId/chat', requireAuth, (req, res) => {
+  const ctx = assertWatchPartyAccess(req, res, req.params.partyId)
+  if (!ctx) return
+  const result = addWatchPartyChat(
+    req.params.partyId,
+    req.user.id,
+    req.user.display_name,
+    req.body?.text
+  )
+  if (result.error === 'empty') return res.status(400).json({ error: 'Message required' })
+  if (result.error === 'too_long') return res.status(400).json({ error: 'Message too long' })
+  if (result.error) return res.status(404).json({ error: 'Party not found' })
+  res.json(result)
+  })
+
+  app.get('/api/watch-later', requireAuth, (req, res) => {
   res.json({ queue: listWatchLater(req.user.id) })
 })
 
@@ -652,11 +752,12 @@ app.get('/api/setup/login-url', (req, res) => {
   })
 })
 
-const seedResult = ensureDemoSeed()
-if (!seedResult.skipped) {
-  console.log('Demo seed: 10 switch personas, 100 channels, videos, and subscriptions.')
-}
-
 app.listen(PORT, () => {
-  console.log(`API server http://localhost:${PORT}`)
+  console.log(`API server http://localhost:${PORT} (ready in ${Date.now() - bootStart}ms)`)
+  void import('./seed.js').then(({ ensureDemoSeed }) => {
+    const seedResult = ensureDemoSeed()
+    if (!seedResult.skipped) {
+      console.log('Demo seed: 10 switch personas, 100 channels, videos, and subscriptions.')
+    }
+  })
 })

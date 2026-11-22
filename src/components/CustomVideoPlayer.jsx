@@ -34,6 +34,9 @@ export default function CustomVideoPlayer({
   seekTo,
   seekTrigger = 0,
   isLive = false,
+  partyRole = null,
+  partyPlayback = null,
+  onPartyPlaybackAction,
   className = '',
 }) {
     const onTimeUpdateRef = useRef(onTimeUpdate)
@@ -44,6 +47,8 @@ export default function CustomVideoPlayer({
   const settingsRef = useRef(null)
   const pendingTimeRef = useRef(null)
   const resumePlayRef = useRef(false)
+  const partySeqRef = useRef(0)
+  const partyApplyingRef = useRef(false)
 
   const [playing, setPlaying] = useState(false)
   const [currentTime, setCurrentTime] = useState(0)
@@ -115,6 +120,31 @@ export default function CustomVideoPlayer({
     }, [seekTo, seekTrigger])
 
     useEffect(() => {
+    if (partyRole !== 'follower' || !partyPlayback?.seq) return
+    if (partyPlayback.seq === partySeqRef.current) return
+    partySeqRef.current = partyPlayback.seq
+    const v = videoRef.current
+    if (!v) return
+    const elapsed = (Date.now() - partyPlayback.at) / 1000
+    const target = partyPlayback.playing
+      ? partyPlayback.currentTime + elapsed
+      : partyPlayback.currentTime
+    partyApplyingRef.current = true
+    if (Math.abs(v.currentTime - target) > 0.35) {
+      v.currentTime = target
+      setCurrentTime(target)
+    }
+    if (partyPlayback.playing) {
+      v.play().catch(() => {})
+    } else {
+      v.pause()
+    }
+    window.setTimeout(() => {
+      partyApplyingRef.current = false
+    }, 50)
+    }, [partyRole, partyPlayback])
+
+    useEffect(() => {
       const v = videoRef.current
       if (!v) return
       const t = pendingTimeRef.current
@@ -169,8 +199,16 @@ export default function CustomVideoPlayer({
   function togglePlay() {
     const v = videoRef.current
     if (!v) return
-    if (v.paused) v.play()
+    const willPlay = v.paused
+    if (willPlay) v.play()
     else v.pause()
+    if (
+      partyRole === 'host' &&
+      onPartyPlaybackAction &&
+      !partyApplyingRef.current
+    ) {
+      onPartyPlaybackAction({ playing: willPlay, currentTime: v.currentTime })
+    }
   }
 
   function onSeekInput(e) {
@@ -179,12 +217,19 @@ export default function CustomVideoPlayer({
   }
 
   function onSeekCommit(e) {
+    if (partyRole === 'follower') {
+      setSeeking(false)
+      return
+    }
     const val = parseFloat(e.target.value)
     const v = videoRef.current
     if (v) v.currentTime = val
     setCurrentTime(val)
     setSeeking(false)
     showControls()
+    if (partyRole === 'host' && onPartyPlaybackAction) {
+      onPartyPlaybackAction({ playing: !v?.paused, currentTime: val })
+    }
   }
 
   function toggleMute() {
@@ -271,10 +316,15 @@ export default function CustomVideoPlayer({
               step={0.1}
               value={currentTime}
               onChange={onSeekInput}
-              onMouseDown={() => setSeeking(true)}
+              onMouseDown={() => {
+                if (partyRole !== 'follower') setSeeking(true)
+              }}
               onMouseUp={onSeekCommit}
-              onTouchStart={() => setSeeking(true)}
+              onTouchStart={() => {
+                if (partyRole !== 'follower') setSeeking(true)
+              }}
               onTouchEnd={onSeekCommit}
+              disabled={partyRole === 'follower'}
               aria-label="Seek"
             />
           </div>

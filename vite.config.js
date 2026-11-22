@@ -18,11 +18,25 @@ const devApiProxy = {
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [react()],
+  optimizeDeps: {
+    holdUntilCrawlEnd: false,
+    include: [
+      'react',
+      'react-dom',
+      'react-dom/client',
+      'react-router-dom',
+      'react/jsx-runtime',
+      'react/jsx-dev-runtime',
+    ],
+  },
   server: {
     host: true,
     port: 5173,
     strictPort: true,
     proxy: { ...devApiProxy },
+    warmup: {
+      clientFiles: ['./src/main.jsx', './src/App.jsx', './src/pages/Home.jsx'],
+    },
   },
   preview: {
     host: true,

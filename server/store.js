@@ -39,9 +39,13 @@ export const BADGE_DEFS = [
   { id: 'views_10k', label: '10K Views', minTotalViews: 10000 },
 ]
 
-let state = fs.existsSync(dbFile)
-  ? { ...empty(), ...JSON.parse(fs.readFileSync(dbFile, 'utf8')) }
-  : empty()
+let state
+if (fs.existsSync(dbFile)) {
+  const raw = fs.readFileSync(dbFile, 'utf8')
+  state = { ...empty(), ...JSON.parse(raw) }
+} else {
+  state = empty()
+}
 if (!state.meta) state.meta = { demo_seeded: false }
 if (!state.comment_votes) state.comment_votes = []
 if (!state.watch_later) state.watch_later = []

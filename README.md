@@ -72,7 +72,9 @@ A lightweight YouTube-style video platform built with **React**, **Vite**, and *
    npm run dev
    ```
 
-   If Node.js is missing (for example in a bare Linux container), `npm run dev` and `npm run server` run **`scripts/run.sh`**, which installs Node via the system package manager and runs **`npm install`** when needed.
+   If Node.js and `node_modules` are already present, `npm run dev` skips the bootstrap shell and starts the API + Vite directly (set **`FORCE_BOOTSTRAP=1`** to always run `scripts/run.sh`, e.g. first boot in a bare container).
+
+   If Node.js is missing (for example in a bare Linux container), `npm run dev` falls through to **`scripts/run.sh`**, which installs Node via the system package manager and runs **`npm install`** when needed.
 
    On Windows you can double-click **`start-app.bat`** in the project folder (installs Node via winget if needed, then starts the stack).
 

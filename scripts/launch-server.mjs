@@ -1,9 +1,29 @@
 import { spawnSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { platform } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+
+function nodeAvailable() {
+  return spawnSync('node', ['-v'], { encoding: 'utf8' }).status === 0;
+}
+
+function depsInstalled() {
+  return existsSync(path.join(root, 'node_modules', 'express'));
+}
+
+function runServer() {
+  const api = spawnSync('node', ['server/index.js'], { stdio: 'inherit', cwd: root });
+  process.exit(api.status ?? 1);
+}
+
+const forceBootstrap = process.env.FORCE_BOOTSTRAP === '1';
+
+if (!forceBootstrap && nodeAvailable() && depsInstalled()) {
+  runServer();
+}
 
 if (platform() === 'win32') {
   const r = spawnSync(
@@ -12,8 +32,7 @@ if (platform() === 'win32') {
     { stdio: 'inherit', cwd: root },
   );
   if (r.status !== 0) process.exit(r.status ?? 1);
-  const api = spawnSync('npm', ['run', 'server:exec'], { stdio: 'inherit', cwd: root, shell: true });
-  process.exit(api.status ?? 1);
+  runServer();
 }
 
 const sh = spawnSync('bash', [path.join(root, 'scripts', 'run.sh'), 'server'], {

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import Layout from '../components/Layout'
 import VideoCard from '../components/VideoCard'
 import CustomVideoPlayer from '../components/CustomVideoPlayer'
@@ -7,6 +7,7 @@ import LiveCameraPreview from '../components/LiveCameraPreview'
 import LiveWebRTCViewer from '../components/LiveWebRTCViewer'
 import LiveWebRTCBroadcaster from '../components/LiveWebRTCBroadcaster'
 import WatchLaterButton from '../components/WatchLaterButton'
+import WatchPartyPanel, { useWatchParty } from '../components/WatchPartyPanel'
 import { IconDownload, IconShare, IconThumbDown, IconThumbUp } from '../components/Icons'
 import {
   getComments,
@@ -20,6 +21,7 @@ import {
   voteVideoPoll,
   videoDownloadHref,
   stopLiveStream,
+  createWatchParty,
   } from '../api'
 import { useAuth } from '../context/AuthContext'
 import { formatRelativeTime, formatTimestamp, formatViews } from '../utils/format'
@@ -30,7 +32,9 @@ function countComments(threads) {
 
 export default function Watch() {
   const { id } = useParams()
+  const [searchParams, setSearchParams] = useSearchParams()
   const navigate = useNavigate()
+  const partyId = searchParams.get('party') || ''
   const { user } = useAuth()
   const [video, setVideo] = useState(null)
   const [related, setRelated] = useState([])
@@ -46,6 +50,7 @@ export default function Watch() {
   const [seekTrigger, setSeekTrigger] = useState(0)
   const [pollBusy, setPollBusy] = useState(false)
   const [endLiveBusy, setEndLiveBusy] = useState(false)
+  const [partyStartBusy, setPartyStartBusy] = useState(false)
   const [broadcastStream, setBroadcastStream] = useState(null)
   const lastProgressSave = useRef(0)
 
@@ -102,11 +107,6 @@ export default function Watch() {
     return () => clearInterval(t)
   }, [id, video?.poll?.question])
 
-  function jumpToChapter(startSec) {
-    setSeekTo(startSec)
-    setSeekTrigger((n) => n + 1)
-  }
-
   async function handlePollVote(optionId) {
     if (!user) {
       setError('Sign in to vote in the poll')
@@ -131,6 +131,43 @@ export default function Watch() {
       video.sources[0]
     return pick?.src
   }, [video, quality])
+
+  const canUseWatchParty = Boolean(video?.status === 'ready' && !video?.isLive && src)
+  const { state: partyState, error: partyError, partyRole, broadcastPlayback, sendChat } =
+    useWatchParty({
+      videoId: id,
+      partyId,
+      user,
+      enabled: canUseWatchParty && Boolean(partyId),
+    })
+
+  function jumpToChapter(startSec) {
+    setSeekTo(startSec)
+    setSeekTrigger((n) => n + 1)
+    if (partyRole === 'host') {
+      broadcastPlayback({ playing: true, currentTime: startSec })
+    }
+  }
+
+  async function handleStartWatchParty() {
+    if (!user || !canUseWatchParty) return
+    setPartyStartBusy(true)
+    try {
+      const data = await createWatchParty(id)
+      setSearchParams({ party: data.partyId })
+      setError('')
+    } catch (err) {
+      setError(err.message || 'Could not start watch party')
+    } finally {
+      setPartyStartBusy(false)
+    }
+  }
+
+  function handleLeaveWatchParty() {
+    const next = new URLSearchParams(searchParams)
+    next.delete('party')
+    setSearchParams(next)
+  }
 
   async function submitComment(e) {
     e.preventDefault()
@@ -296,7 +333,10 @@ export default function Watch() {
           seekTo={seekTo}
           seekTrigger={seekTrigger}
           isLive={video.isLive}
-        />
+          partyRole={partyId ? partyRole : null}
+          partyPlayback={partyState?.playback}
+          onPartyPlaybackAction={broadcastPlayback}
+          />
       ) : video.isLive ? (
         <div className="player player--placeholder">
           <div className="processing-pulse" aria-hidden />
@@ -528,6 +568,17 @@ export default function Watch() {
         </div>
 
         <aside className="watch-sidebar" aria-label="Up next">
+          <WatchPartyPanel
+            partyId={partyId}
+            state={partyState}
+            error={partyError}
+            user={user}
+            canStart={canUseWatchParty}
+            startBusy={partyStartBusy}
+            onStartParty={handleStartWatchParty}
+            onLeaveParty={handleLeaveWatchParty}
+            onSendChat={sendChat}
+          />
           {related.map((v) => (
             <VideoCard key={v.id} video={v} compact />
           ))}
