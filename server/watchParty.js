@@ -33,6 +33,31 @@ function pruneMembers(party) {
   }
 }
 
+function cleanupEmptyParties() {
+  for (const [partyId, party] of parties) {
+    pruneMembers(party)
+    if (party.members.size === 0) parties.delete(partyId)
+  }
+}
+
+let cleanupInterval = null
+const CLEANUP_INTERVAL_MS = 15000
+
+export function startCleanup() {
+  if (cleanupInterval != null) return cleanupInterval
+  cleanupInterval = setInterval(cleanupEmptyParties, CLEANUP_INTERVAL_MS)
+  return cleanupInterval
+}
+
+export function stopCleanup() {
+  if (cleanupInterval != null) {
+    clearInterval(cleanupInterval)
+    cleanupInterval = null
+  }
+}
+
+startCleanup()
+
 function publicPartyState(party, viewerUserId) {
   pruneMembers(party)
   return {

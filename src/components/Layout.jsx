@@ -143,24 +143,72 @@ export default function Layout({
     if (!user) {
       setNotifications([])
       setUnreadCount(0)
-      return
-    }
-    refreshNotifications()
-  }, [user])
-
-  useEffect(() => {
-    if (!user) {
       setMyLive(null)
       return undefined
     }
-    function refresh() {
-      getMyLiveStream()
-        .then((d) => setMyLive(d.live))
-        .catch(() => setMyLive(null))
+
+    let cancelled = false
+    let timer = 0
+    let errorStreak = 0
+    const baseMs = 12000
+
+    const schedule = (delay = baseMs) => {
+      if (cancelled || document.visibilityState === 'hidden') return
+      clearTimeout(timer)
+      timer = window.setTimeout(tick, delay)
     }
-    refresh()
-    const t = setInterval(refresh, 12000)
-    return () => clearInterval(t)
+
+    const tick = async () => {
+      if (cancelled || document.visibilityState === 'hidden') return
+      try {
+        const [notifResult, liveResult] = await Promise.allSettled([
+          getNotifications(),
+          getMyLiveStream(),
+        ])
+        if (cancelled) return
+        if (notifResult.status === 'fulfilled') {
+          setNotifications(notifResult.value.notifications || [])
+          setUnreadCount(notifResult.value.unreadCount ?? 0)
+        }
+        if (liveResult.status === 'fulfilled') {
+          setMyLive(liveResult.value.live)
+        } else {
+          setMyLive(null)
+        }
+        if (notifResult.status === 'rejected' && liveResult.status === 'rejected') {
+          errorStreak += 1
+        } else {
+          errorStreak = 0
+        }
+        const delay =
+          errorStreak > 0 ? Math.min(baseMs * (1 + errorStreak * 0.5), 60000) : baseMs
+        schedule(delay)
+      } catch {
+        if (!cancelled) {
+          errorStreak += 1
+          schedule(Math.min(baseMs * (1 + errorStreak * 0.5), 60000))
+        }
+      }
+    }
+
+    const onVisibility = () => {
+      if (cancelled) return
+      if (document.visibilityState === 'visible') {
+        errorStreak = 0
+        clearTimeout(timer)
+        tick()
+      } else {
+        clearTimeout(timer)
+      }
+    }
+
+    tick()
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+      document.removeEventListener('visibilitychange', onVisibility)
+    }
   }, [user])
 
   useEffect(() => {

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import Layout from '../components/Layout'
 import VideoCard from '../components/VideoCard'
-import CustomVideoPlayer from '../components/CustomVideoPlayer'
+import CustomVideoPlayer, { resolvePlaybackQuality } from '../components/CustomVideoPlayer'
 import LiveCameraPreview from '../components/LiveCameraPreview'
 import LiveWebRTCViewer from '../components/LiveWebRTCViewer'
 import LiveWebRTCBroadcaster from '../components/LiveWebRTCBroadcaster'
@@ -12,7 +12,7 @@ import { IconDownload, IconShare, IconThumbDown, IconThumbUp } from '../componen
 import {
   getComments,
   getVideo,
-  listVideos,
+  relatedVideos,
   postComment,
   voteComment,
   saveWatchProgress,
@@ -37,11 +37,13 @@ export default function Watch() {
   const partyId = searchParams.get('party') || ''
   const { user } = useAuth()
   const [video, setVideo] = useState(null)
+  const [watchLoad, setWatchLoad] = useState('loading')
   const [related, setRelated] = useState([])
   const [comments, setComments] = useState([])
   const [text, setText] = useState('')
   const [error, setError] = useState('')
-  const [quality, setQuality] = useState('720')
+  const [quality, setQuality] = useState('auto')
+  const [networkRev, setNetworkRev] = useState(0)
   const [subscribed, setSubscribed] = useState(false)
   const [theater, setTheater] = useState(true)
   const [descOpen, setDescOpen] = useState(false)
@@ -57,16 +59,51 @@ export default function Watch() {
   useEffect(() => {
     setReplyTo(null)
     setBroadcastStream(null)
-    getVideo(id).then((d) => {
-      setVideo(d.video)
-      setSubscribed(!!d.video?.subscribed)
-    }).catch(() => setVideo(null))
+    setVideo(null)
+    setWatchLoad('loading')
+    setQuality('auto')
+    let cancelled = false
+    getVideo(id)
+      .then((d) => {
+        if (cancelled) return
+        setVideo(d.video)
+        setSubscribed(!!d.video?.subscribed)
+        setWatchLoad('ready')
+      })
+      .catch((err) => {
+        if (cancelled) return
+        setVideo(null)
+        setWatchLoad(err?.status === 404 ? 'not-found' : 'not-found')
+      })
     getComments(id).then((d) => setComments(d.comments)).catch(() => setComments([]))
-    listVideos()
-      .then((d) => setRelated(d.videos.filter((v) => v.id !== id).slice(0, 12)))
+    relatedVideos(id)
+      .then((d) => setRelated(d.videos || []))
       .catch(() => setRelated([]))
     lastProgressSave.current = 0
+    return () => {
+      cancelled = true
+    }
   }, [id])
+
+  useEffect(() => {
+    if (!video) return
+    const fromQualities = video.qualities?.length
+      ? video.qualities.map((q) => (typeof q === 'string' ? q : q.label))
+      : null
+    const fromSources =
+      video.sources?.filter((s) => s.label !== 'original').map((s) => s.label) || []
+    const renditions = fromQualities?.length ? fromQualities : fromSources
+    if (!renditions.length) return
+    setQuality((q) => (q === 'auto' || renditions.includes(q) ? q : renditions[0]))
+  }, [id, video?.id, video?.qualities, video?.sources])
+
+  useEffect(() => {
+    const conn = navigator.connection
+    if (!conn?.addEventListener) return undefined
+    const onChange = () => setNetworkRev((n) => n + 1)
+    conn.addEventListener('change', onChange)
+    return () => conn.removeEventListener('change', onChange)
+  }, [])
 
   const refreshComments = useCallback(() => {
     getComments(id).then((d) => setComments(d.comments)).catch(() => {})
@@ -90,7 +127,7 @@ export default function Watch() {
     const t = setInterval(() => {
       getVideo(id, { refresh: true })
         .then((d) => setVideo(d.video))
-        .catch(() => setVideo(null))
+        .catch(() => {})
     }, ms)
     return () => clearInterval(t)
   }, [id, video?.status, video?.isLive])
@@ -123,14 +160,21 @@ export default function Watch() {
     }
   }
 
+  const renditionSources = useMemo(
+    () => video?.sources?.filter((s) => s.label !== 'original') || [],
+    [video?.sources]
+  )
+
   const src = useMemo(() => {
     if (!video?.sources?.length) return null
+    const label = resolvePlaybackQuality(quality, renditionSources)
+    void networkRev
     const pick =
-      video.sources.find((s) => s.label === quality) ||
+      video.sources.find((s) => s.label === label) ||
       video.sources.find((s) => s.label === '720') ||
       video.sources[0]
     return pick?.src
-  }, [video, quality])
+  }, [video, quality, renditionSources, networkRev])
 
   const canUseWatchParty = Boolean(video?.status === 'ready' && !video?.isLive && src)
   const { state: partyState, error: partyError, partyRole, broadcastPlayback, sendChat } =
@@ -236,10 +280,18 @@ export default function Watch() {
     : Boolean(src && (video?.status === 'ready' || video?.isLive || video?.status === 'live'))
   const creatorLiveDashboard = Boolean(isOwnChannel && video?.isLive)
 
-  if (!video) {
+  if (watchLoad === 'loading') {
     return (
       <Layout wide watchMode>
-        <p className="empty-state">Video not found or still processing.</p>
+        <p className="empty-state">Loading video…</p>
+      </Layout>
+    )
+  }
+
+  if (watchLoad === 'not-found' || !video) {
+    return (
+      <Layout wide watchMode>
+        <p className="empty-state">Video not found.</p>
         <Link className="text-link" to="/">
           Back home
         </Link>
@@ -247,7 +299,7 @@ export default function Watch() {
     )
   }
 
-  const qualities = video.sources?.filter((s) => s.label !== 'original') || []
+  const qualities = renditionSources
 
   const playerShell = (
     <div className={`player-shell${creatorLiveDashboard ? ' player-shell--live-dashboard' : ''}`}>
@@ -396,13 +448,25 @@ export default function Watch() {
                     </button>
                   ) : null}
                   <div className="engagement">
-                    <div className="engage-group">
-                      <button type="button" className="engage-btn">
+                    <div className="engage-group" title="Reactions are demo-only and are not saved">
+                      <button
+                        type="button"
+                        className="engage-btn"
+                        aria-label="Like (demo only, not saved)"
+                        title="Coming soon"
+                        onClick={() => {}}
+                      >
                         <IconThumbUp />
                         <span>Like</span>
                       </button>
                       <span className="engage-divider" aria-hidden />
-                      <button type="button" className="engage-btn engage-btn--icon" aria-label="Dislike">
+                      <button
+                        type="button"
+                        className="engage-btn engage-btn--icon"
+                        aria-label="Dislike (demo only, not saved)"
+                        title="Coming soon"
+                        onClick={() => {}}
+                      >
                         <IconThumbDown />
                       </button>
                     </div>

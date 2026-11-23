@@ -82,7 +82,18 @@ export function ensureVideoSubtitleLanguages() {
 ensureVideoSubtitleLanguages()
 
 function persist() {
-  fs.writeFileSync(dbFile, JSON.stringify(state, null, 2), 'utf8')
+  const tmpFile = path.join(dataDir, `db.json.tmp.${process.pid}`)
+  const payload = JSON.stringify(state, null, 2)
+  try {
+    fs.writeFileSync(tmpFile, payload, 'utf8')
+    fs.renameSync(tmpFile, dbFile)
+  } catch (err) {
+    try {
+      if (fs.existsSync(tmpFile)) fs.unlinkSync(tmpFile)
+    } catch (_) {}
+    console.error('persist failed:', err)
+    throw err
+  }
 }
 
 export const DEFAULT_USER_ID = 'user-default'
@@ -799,6 +810,27 @@ export function listChannelVideos(channelUserId, viewerUserId = null) {
       return { ...v, channel_name: u?.display_name || 'Unknown' }
     })
     .sort((a, b) => (b.created_at || '').localeCompare(a.created_at || ''))
+}
+
+export function listRelatedVideos(videoId, viewerUserId = null, limit = 12) {
+  const base = getVideoById(videoId)
+  if (!base) return []
+  const cap = Math.min(Math.max(1, Number(limit) || 12), 50)
+  const sameChannel = []
+  const otherPublic = []
+  for (const v of state.videos) {
+    if (v.id === videoId || (v.status !== 'ready' && v.status !== 'live')) continue
+    if (!canViewVideo(v, viewerUserId)) continue
+    const u = state.users.find((x) => x.id === v.user_id)
+    const row = { ...v, channel_name: u?.display_name || 'Unknown' }
+    if (v.user_id === base.user_id) sameChannel.push(row)
+    else if (videoPrivacy(v) === 'public') otherPublic.push(row)
+  }
+  const byDate = (a, b) => (b.created_at || '').localeCompare(a.created_at || '')
+  sameChannel.sort(byDate)
+  otherPublic.sort(byDate)
+  const merged = [...sameChannel, ...otherPublic]
+  return merged.slice(0, cap)
 }
 
 export function listSubscribedFeedVideos(subscriberId) {

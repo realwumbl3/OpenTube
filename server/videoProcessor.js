@@ -17,6 +17,23 @@ function runFfmpeg(args) {
   })
 }
 
+const VARIANT_FILE_NAMES = ['360.mp4', '720.mp4']
+
+export function cleanupPartialVariants(videoId) {
+  const dir = path.join(storageDir, videoId)
+  if (!fs.existsSync(dir)) return
+  for (const name of VARIANT_FILE_NAMES) {
+    const filePath = path.join(dir, name)
+    if (fs.existsSync(filePath)) {
+      try {
+        fs.unlinkSync(filePath)
+      } catch {
+        /* ignore unlink errors */
+      }
+    }
+  }
+}
+
 async function probeDuration(inputPath) {
   return new Promise((resolve) => {
     const proc = spawn('ffprobe', [
@@ -45,39 +62,45 @@ export async function processVideo(videoId) {
   }
 
   const thumb = path.join(dir, 'thumb.jpg')
-  await runFfmpeg([
-    '-y', '-i', originalFile, '-ss', '00:00:01', '-vframes', '1',
-    '-vf', 'scale=640:-1', thumb,
-  ])
-
-  const duration = await probeDuration(originalFile)
-
   const variants = [
     { label: '360', height: 360, name: '360.mp4' },
     { label: '720', height: 720, name: '720.mp4' },
   ]
 
-  upsertVariant(videoId, 'original', path.relative(root, originalFile), null, null)
-
-  for (const v of variants) {
-    const outPath = path.join(dir, v.name)
+  try {
     await runFfmpeg([
-      '-y', '-i', originalFile,
-      '-vf', `scale=-2:${v.height}`,
-      '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23',
-      '-c:a', 'aac', '-b:a', '128k',
-      outPath,
+      '-y', '-i', originalFile, '-ss', '00:00:01', '-vframes', '1',
+      '-vf', 'scale=640:-1', thumb,
     ])
-    upsertVariant(
-      videoId,
-      v.label,
-      path.relative(root, outPath),
-      -2,
-      v.height
-    )
-  }
 
-  setVideoReady(videoId, path.relative(root, thumb), duration)
+    const duration = await probeDuration(originalFile)
+
+    upsertVariant(videoId, 'original', path.relative(root, originalFile), null, null)
+
+    for (const v of variants) {
+      const outPath = path.join(dir, v.name)
+      await runFfmpeg([
+        '-y', '-i', originalFile,
+        '-vf', `scale=-2:${v.height}`,
+        '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23',
+        '-c:a', 'aac', '-b:a', '128k',
+        outPath,
+      ])
+      upsertVariant(
+        videoId,
+        v.label,
+        path.relative(root, outPath),
+        -2,
+        v.height
+      )
+    }
+
+    setVideoReady(videoId, path.relative(root, thumb), duration)
+  } catch (err) {
+    cleanupPartialVariants(videoId)
+    setVideoFailed(videoId)
+    throw err
+  }
 }
 
 export function formatDuration(seconds) {

@@ -1,31 +1,61 @@
 // Same origin in dev (Vite :5880 proxies /api and /media to Express :3001).
 const API = ''
 
+const DEFAULT_TIMEOUT_MS = 30_000
+
 export async function api(path, options = {}) {
-  const res = await fetch(`${API}${path}`, {
-    credentials: 'include',
-    ...options,
-    headers: {
-      ...(options.body && !(options.body instanceof FormData)
-        ? { 'Content-Type': 'application/json' }
-        : {}),
-      ...options.headers,
-    },
-  })
-  const text = await res.text()
-  let data = null
+  const { timeout = DEFAULT_TIMEOUT_MS, signal: userSignal, ...rest } = options
+  const controller = new AbortController()
+  let timedOut = false
+  const timeoutId =
+    timeout > 0
+      ? setTimeout(() => {
+          timedOut = true
+          controller.abort()
+        }, timeout)
+      : null
+
+  if (userSignal) {
+    if (userSignal.aborted) controller.abort()
+    else userSignal.addEventListener('abort', () => controller.abort(), { once: true })
+  }
+
   try {
-    data = text ? JSON.parse(text) : null
-  } catch {
-    data = text
-  }
-  if (!res.ok) {
-    const err = new Error(data?.error || res.statusText)
-    err.status = res.status
-    err.data = data
+    const res = await fetch(`${API}${path}`, {
+      credentials: 'include',
+      ...rest,
+      signal: controller.signal,
+      headers: {
+        ...(rest.body && !(rest.body instanceof FormData)
+          ? { 'Content-Type': 'application/json' }
+          : {}),
+        ...rest.headers,
+      },
+    })
+    const text = await res.text()
+    let data = null
+    try {
+      data = text ? JSON.parse(text) : null
+    } catch {
+      data = text
+    }
+    if (!res.ok) {
+      const err = new Error(data?.error || res.statusText)
+      err.status = res.status
+      err.data = data
+      throw err
+    }
+    return data
+  } catch (err) {
+    if (err.name === 'AbortError') {
+      const abortErr = new Error(timedOut ? 'Request timed out' : 'Request aborted')
+      abortErr.status = timedOut ? 408 : 0
+      throw abortErr
+    }
     throw err
+  } finally {
+    if (timeoutId) clearTimeout(timeoutId)
   }
-  return data
 }
 
 export const getMe = () => api('/api/auth/me')
@@ -38,6 +68,8 @@ export const listVideos = (q) =>
   api(`/api/videos${q ? `?q=${encodeURIComponent(q)}` : ''}`)
 export const getVideo = (id, { refresh } = {}) =>
   api(`/api/videos/${id}${refresh ? '?refresh=1' : ''}`)
+export const relatedVideos = (id) =>
+  api(`/api/videos/${encodeURIComponent(id)}/related`)
 export const getComments = (id) => api(`/api/videos/${id}/comments`)
 export const postComment = (id, body, parentId = null) =>
   api(`/api/videos/${id}/comments`, {

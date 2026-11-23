@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useState } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
 import { getMe, loginMagic, logout as apiLogout, switchAccount } from '../api'
 
 const AuthContext = createContext(null)
@@ -39,11 +39,12 @@ export function AuthProvider({ children }) {
     return u
   }, [])
 
-  return (
-    <AuthContext.Provider value={{ user, loading, refresh, loginWithToken, logout, switchToUser }}>
-      {children}
-    </AuthContext.Provider>
+  const value = useMemo(
+    () => ({ user, loading, refresh, loginWithToken, logout, switchToUser }),
+    [user, loading, refresh, loginWithToken, logout, switchToUser]
   )
+
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }
 
 export function useAuth() {

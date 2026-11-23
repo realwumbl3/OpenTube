@@ -28,6 +28,12 @@ export function clearLiveSignalingRoom(videoId) {
 
 export function touchBroadcaster(videoId, userId) {
   const room = getRoom(videoId)
+  if (
+    room.broadcasterUserId != null &&
+    room.broadcasterUserId !== userId
+  ) {
+    return { ok: false, error: 'broadcaster_conflict', status: 409 }
+  }
   room.broadcasterUserId = userId
   room.broadcasterLastSeen = Date.now()
   return { ok: true }

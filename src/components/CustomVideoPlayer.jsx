@@ -22,6 +22,22 @@ function formatTime(sec) {
   return `${m}:${s.toString().padStart(2, '0')}`
 }
 
+/** Picks 720 / 480 / 360 from Network Information API downlink (Mbps) when quality is auto. */
+export function resolvePlaybackQuality(quality, qualities = []) {
+  if (quality !== 'auto') return quality
+  const labels = qualities.map((s) => s.label)
+  if (!labels.length) return quality
+  const downlink =
+    typeof navigator !== 'undefined' ? navigator.connection?.downlink : undefined
+  if (typeof downlink === 'number') {
+    if (downlink >= 5 && labels.includes('720')) return '720'
+    if (downlink >= 1.5 && labels.includes('480')) return '480'
+    if (labels.includes('360')) return '360'
+  }
+  if (labels.includes('720')) return '720'
+  return labels[0]
+}
+
 export default function CustomVideoPlayer({
   src,
   poster,
@@ -61,6 +77,19 @@ export default function CustomVideoPlayer({
   const [settingsPanel, setSettingsPanel] = useState('main')
   const [isFullscreen, setIsFullscreen] = useState(false)
   const [seeking, setSeeking] = useState(false)
+  const [networkRev, setNetworkRev] = useState(0)
+
+  useEffect(() => {
+    if (quality !== 'auto') return undefined
+    const conn = navigator.connection
+    if (!conn?.addEventListener) return undefined
+    const onChange = () => setNetworkRev((n) => n + 1)
+    conn.addEventListener('change', onChange)
+    return () => conn.removeEventListener('change', onChange)
+  }, [quality])
+
+  const effectiveQuality = resolvePlaybackQuality(quality, qualities)
+  void networkRev
 
   const showControls = useCallback(() => {
     setControlsVisible(true)
@@ -383,7 +412,11 @@ export default function CustomVideoPlayer({
                             onClick={() => setSettingsPanel('quality')}
                           >
                             <span>Quality</span>
-                            <span className="cv-player__menu-value">{quality}p</span>
+                            <span className="cv-player__menu-value">
+                              {quality === 'auto'
+                                ? `Auto (${effectiveQuality}p)`
+                                : `${quality}p`}
+                            </span>
                           </button>
                         </li>
                       ) : null}
@@ -407,13 +440,39 @@ export default function CustomVideoPlayer({
                         Quality
                       </button>
                       <ul className="cv-player__menu-list">
+                        <li key="auto">
+                          <button
+                            type="button"
+                            role="menuitemradio"
+                            aria-checked={quality === 'auto'}
+                            className={`cv-player__menu-item${quality === 'auto' ? ' is-active' : ''}`}
+                            onClick={() => {
+                              const v = videoRef.current
+                              pendingTimeRef.current = v?.currentTime ?? 0
+                              resumePlayRef.current = !!(v && !v.paused)
+                              onQualityChange?.('auto')
+                              setSettingsPanel('main')
+                            }}
+                          >
+                            <span>Auto</span>
+                            {quality === 'auto' ? <span className="cv-player__check">✓</span> : null}
+                          </button>
+                        </li>
                         {qualities.map((s) => (
                           <li key={s.label}>
                             <button
                               type="button"
                               role="menuitemradio"
-                              aria-checked={quality === s.label}
-                              className={`cv-player__menu-item${quality === s.label ? ' is-active' : ''}`}
+                              aria-checked={
+                                quality === 'auto'
+                                  ? effectiveQuality === s.label
+                                  : quality === s.label
+                              }
+                              className={`cv-player__menu-item${
+                                (quality === 'auto' ? effectiveQuality === s.label : quality === s.label)
+                                  ? ' is-active'
+                                  : ''
+                              }`}
                               onClick={() => {
                                 const v = videoRef.current
                                 pendingTimeRef.current = v?.currentTime ?? 0

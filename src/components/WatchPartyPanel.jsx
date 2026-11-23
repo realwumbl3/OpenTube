@@ -13,6 +13,9 @@ export function useWatchParty({ videoId, partyId, user, enabled }) {
   const [error, setError] = useState('')
   const sinceRef = useRef(0)
   const pollTimer = useRef(0)
+  const pollFailCount = useRef(0)
+  const POLL_MS = 500
+  const PERSISTENT_FAIL_AFTER = 3
 
   const partyRole = state?.youAreHost ? 'host' : state ? 'follower' : null
 
@@ -24,6 +27,7 @@ export function useWatchParty({ videoId, partyId, user, enabled }) {
     }
 
     let cancelled = false
+    pollFailCount.current = 0
 
     async function bootstrap() {
       try {
@@ -40,6 +44,12 @@ export function useWatchParty({ videoId, partyId, user, enabled }) {
 
     bootstrap()
 
+    const schedulePoll = (delay) => {
+      if (cancelled) return
+      clearTimeout(pollTimer.current)
+      pollTimer.current = window.setTimeout(tick, delay)
+    }
+
     const tick = async () => {
       if (cancelled || !partyId) return
       try {
@@ -47,12 +57,21 @@ export function useWatchParty({ videoId, partyId, user, enabled }) {
         if (cancelled) return
         sinceRef.current = data.lastEventId || sinceRef.current
         setState(data)
-      } catch {
-        /* retry */
+        pollFailCount.current = 0
+        setError('')
+        schedulePoll(POLL_MS)
+      } catch (err) {
+        if (cancelled) return
+        pollFailCount.current += 1
+        const msg = err.message || 'Could not sync watch party'
+        if (pollFailCount.current >= PERSISTENT_FAIL_AFTER) {
+          setError(`${msg} We'll keep trying.`)
+        }
+        const backoff = Math.min(POLL_MS * 2 ** pollFailCount.current, 8000)
+        schedulePoll(backoff)
       }
-      pollTimer.current = window.setTimeout(tick, 500)
     }
-    pollTimer.current = window.setTimeout(tick, 500)
+    schedulePoll(POLL_MS)
 
     return () => {
       cancelled = true
@@ -86,10 +105,16 @@ export function useWatchParty({ videoId, partyId, user, enabled }) {
   const sendChat = useCallback(
     async (text) => {
       if (!partyId) return
-      await postWatchPartyChat(partyId, text)
-      const data = await pollWatchParty(partyId, sinceRef.current)
-      sinceRef.current = data.lastEventId || sinceRef.current
-      setState(data)
+      try {
+        await postWatchPartyChat(partyId, text)
+        const data = await pollWatchParty(partyId, sinceRef.current)
+        sinceRef.current = data.lastEventId || sinceRef.current
+        setState(data)
+        setError('')
+      } catch (err) {
+        setError(err.message || 'Could not send party message')
+        throw err
+      }
     },
     [partyId]
   )
@@ -138,7 +163,7 @@ export default function WatchPartyPanel({
       else await postWatchPartyChat(partyId, text)
       setChatText('')
     } catch {
-      /* ignore */
+      /* onSendChat / hook surfaces party error via error prop */
     } finally {
       setChatBusy(false)
     }
