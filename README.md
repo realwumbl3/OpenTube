@@ -78,9 +78,9 @@ A lightweight YouTube-style video platform built with **React**, **Vite**, and *
 
    On Windows you can double-click **`start-app.bat`** in the project folder (installs Node via winget if needed, then starts the stack).
 
-3. Open the app — typically **http://localhost:5173** (Vite uses the next free port if 5173 is taken; check the terminal).
+3. Open the app — typically **http://localhost:5880** (Vite uses port 5880; set another port in `vite.config.js` if needed).
 
-4. **Sign in** — After the API starts, open **`DEFAULT_LOGIN_URL.txt`** and follow the `http://localhost:5173/login/...` link (adjust the port if needed). Use **Default Channel** for upload and creator tools.
+4. **Sign in** — After the API starts, open **`DEFAULT_LOGIN_URL.txt`** and follow the `http://localhost:5880/login/...` link (adjust the port if needed). Use **Default Channel** for upload and creator tools.
 
 5. **Upload** a video from **Upload**, then open its watch page. Refresh after processing completes to see qualities and the thumbnail.
 
@@ -125,7 +125,7 @@ Defaults use a sample video id and magic token; override with values from `data/
 | **Video processor** (`server/videoProcessor.js`) | FFmpeg transcode + thumbnail jobs |
 | **`storage/videos/`** | Per-video folders (`original.*`, `360.mp4`, `720.mp4`, `thumb.jpg`; gitignored) |
 
-**Ports:** API **3001**; Vite **5173** (or next available).
+**Ports:** API **3001**; Vite **5880**.
 
 ## REST API
 

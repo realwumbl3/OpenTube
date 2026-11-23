@@ -118,7 +118,9 @@ export default function WatchPartyPanel({
 
   async function copyInvite() {
     if (!partyId) return
-    const url = `${window.location.origin}${window.location.pathname}?party=${partyId}`
+    const params = new URLSearchParams(window.location.search)
+    params.set('party', partyId)
+    const url = `${window.location.origin}${window.location.pathname}?${params}`
     try {
       await navigator.clipboard.writeText(url)
     } catch {

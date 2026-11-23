@@ -7,7 +7,7 @@ function Log-Bootstrap([string]$Message) {
 }
 
 if (Get-Command node -ErrorAction SilentlyContinue) {
-    Log-Bootstrap ("Node $(node -v), npm $(npm -v) — already installed, skipping.")
+    Log-Bootstrap ("Node $(node -v), npm $(npm -v) - already installed, skipping.")
     exit 0
 }
 

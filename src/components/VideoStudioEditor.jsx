@@ -26,7 +26,7 @@ export default function VideoStudioEditor({ videoId, initialTab = 'details', onC
   useEffect(() => {
     let cancelled = false
     setLoading(true)
-    getVideo(videoId)
+    getVideo(videoId, { refresh: true })
       .then((d) => {
         if (cancelled) return
         setVideo(d.video)

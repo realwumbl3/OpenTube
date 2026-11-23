@@ -15,7 +15,7 @@ export default function VideoPollEditor({ video, onClose, onSaved, embedded = fa
   useEffect(() => {
     let cancelled = false
     setLoading(true)
-    getVideo(video.id)
+    getVideo(video.id, { refresh: true })
       .then((d) => {
         if (cancelled) return
         const poll = d.video?.poll

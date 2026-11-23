@@ -1,4 +1,4 @@
-// Same origin in dev (Vite :5173 proxies /api and /media to Express :3001).
+// Same origin in dev (Vite :5880 proxies /api and /media to Express :3001).
 const API = ''
 
 export async function api(path, options = {}) {
@@ -36,7 +36,8 @@ export const listSwitchableUsers = () => api('/api/auth/switchable')
 export const switchAccount = (userId) => api(`/api/auth/switch/${userId}`, { method: 'POST' })
 export const listVideos = (q) =>
   api(`/api/videos${q ? `?q=${encodeURIComponent(q)}` : ''}`)
-export const getVideo = (id) => api(`/api/videos/${id}`)
+export const getVideo = (id, { refresh } = {}) =>
+  api(`/api/videos/${id}${refresh ? '?refresh=1' : ''}`)
 export const getComments = (id) => api(`/api/videos/${id}/comments`)
 export const postComment = (id, body, parentId = null) =>
   api(`/api/videos/${id}/comments`, {

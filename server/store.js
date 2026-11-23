@@ -42,7 +42,15 @@ export const BADGE_DEFS = [
 let state
 if (fs.existsSync(dbFile)) {
   const raw = fs.readFileSync(dbFile, 'utf8')
-  state = { ...empty(), ...JSON.parse(raw) }
+  try {
+    state = { ...empty(), ...JSON.parse(raw) }
+  } catch (err) {
+    console.error('Failed to parse db.json:', err)
+    try {
+      fs.copyFileSync(dbFile, dbFile + '.bak')
+    } catch (_) {}
+    state = empty()
+  }
 } else {
   state = empty()
 }
@@ -741,11 +749,17 @@ export function getActiveChannelAnnouncement(userId) {
   export function reorderWatchLater(userId, videoIds) {
     if (!Array.isArray(videoIds)) return false
     const owned = state.watch_later.filter((w) => w.user_id === userId)
+    const ownedIds = new Set(owned.map((w) => w.video_id))
     const idSet = new Set(videoIds)
-    if (videoIds.length !== owned.filter((w) => idSet.has(w.video_id)).length) return false
+    if (videoIds.length !== owned.length) return false
+    if (idSet.size !== videoIds.length) return false
+    if (ownedIds.size !== idSet.size) return false
+    for (const id of ownedIds) {
+      if (!idSet.has(id)) return false
+    }
     for (const w of owned) {
       const idx = videoIds.indexOf(w.video_id)
-      if (idx >= 0) w.sort_order = idx
+      w.sort_order = idx
     }
     persist()
     return true
@@ -1002,7 +1016,7 @@ export function ensureDefaultUser() {
   })
   persist()
 
-  const webOrigin = process.env.PUBLIC_WEB_ORIGIN || 'http://localhost:5173'
+  const webOrigin = process.env.PUBLIC_WEB_ORIGIN || 'http://localhost:5880'
   const loginPath = path.join(root, 'DEFAULT_LOGIN_URL.txt')
   const url = `${webOrigin}/login/${magic}`
   const lines = [

@@ -88,7 +88,7 @@ export default function Watch() {
     if (video.status === 'ready' && !video.isLive) return
     const ms = video.isLive ? 5000 : 4000
     const t = setInterval(() => {
-      getVideo(id)
+      getVideo(id, { refresh: true })
         .then((d) => setVideo(d.video))
         .catch(() => setVideo(null))
     }, ms)
@@ -362,6 +362,11 @@ export default function Watch() {
 
         <div className="watch-body">
           <div className="watch-primary">
+            {video.channelAnnouncement?.trim() ? (
+              <div className="watch-announcement" role="alert">
+                {video.channelAnnouncement}
+              </div>
+            ) : null}
             <header className="watch-heading">
               <h1 className="watch-title">
                 {video.isLive ? (

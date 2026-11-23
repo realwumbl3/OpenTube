@@ -31,7 +31,7 @@ export default defineConfig({
   },
   server: {
     host: true,
-    port: 5173,
+    port: 5880,
     strictPort: true,
     proxy: { ...devApiProxy },
     warmup: {
@@ -40,7 +40,7 @@ export default defineConfig({
   },
   preview: {
     host: true,
-    port: 5173,
+    port: 5880,
     strictPort: true,
     proxy: { ...devApiProxy },
   },
