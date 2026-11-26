@@ -30,7 +30,7 @@ case "$CMD" in
     exec node scripts/dev-dual.mjs
     ;;
   server)
-    exec node server/index.js
+    exec node --watch server/index.js
     ;;
   *)
     exec npm run "$CMD" -- "$@"

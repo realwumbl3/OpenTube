@@ -7,6 +7,7 @@ import LiveCameraPreview from '../components/LiveCameraPreview'
 import LiveWebRTCViewer from '../components/LiveWebRTCViewer'
 import LiveWebRTCBroadcaster from '../components/LiveWebRTCBroadcaster'
 import WatchLaterButton from '../components/WatchLaterButton'
+import ShareModal from '../components/ShareModal'
 import WatchPartyPanel, { useWatchParty } from '../components/WatchPartyPanel'
 import { IconDownload, IconShare, IconThumbDown, IconThumbUp } from '../components/Icons'
 import {
@@ -15,6 +16,7 @@ import {
   relatedVideos,
   postComment,
   voteComment,
+  voteVideoReaction,
   saveWatchProgress,
   setChannelSubscription,
   getVideoPoll,
@@ -25,9 +27,18 @@ import {
   } from '../api'
 import { useAuth } from '../context/AuthContext'
 import { formatRelativeTime, formatTimestamp, formatViews } from '../utils/format'
+import { splitCommentBody } from '../utils/commentTimecodes'
 
 function countComments(threads) {
   return threads.reduce((n, c) => n + 1 + countComments(c.replies || []), 0)
+}
+
+function formatCompactCount(n) {
+  const v = Number(n)
+  if (!Number.isFinite(v) || v <= 0) return ''
+  if (v < 1000) return String(v)
+  if (v < 1_000_000) return `${(v / 1000).toFixed(v < 10_000 ? 1 : 0).replace(/\.0$/, '')}K`
+  return `${(v / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`
 }
 
 export default function Watch() {
@@ -51,10 +62,17 @@ export default function Watch() {
   const [seekTo, setSeekTo] = useState(null)
   const [seekTrigger, setSeekTrigger] = useState(0)
   const [pollBusy, setPollBusy] = useState(false)
+  const [reactionBusy, setReactionBusy] = useState(false)
   const [endLiveBusy, setEndLiveBusy] = useState(false)
   const [partyStartBusy, setPartyStartBusy] = useState(false)
+  const [shareOpen, setShareOpen] = useState(false)
+  const [shareOpenAtTime, setShareOpenAtTime] = useState(0)
   const [broadcastStream, setBroadcastStream] = useState(null)
   const lastProgressSave = useRef(0)
+  const playbackSecRef = useRef(0)
+  const urlTimeSeekDone = useRef(false)
+  const playerAreaRef = useRef(null)
+  const seekAfterScrollRef = useRef(null)
 
   useEffect(() => {
     setReplyTo(null)
@@ -80,10 +98,12 @@ export default function Watch() {
       .then((d) => setRelated(d.videos || []))
       .catch(() => setRelated([]))
     lastProgressSave.current = 0
+    playbackSecRef.current = 0
+    urlTimeSeekDone.current = false
     return () => {
       cancelled = true
     }
-  }, [id])
+    }, [id])
 
   useEffect(() => {
     if (!video) return
@@ -109,16 +129,26 @@ export default function Watch() {
     getComments(id).then((d) => setComments(d.comments)).catch(() => {})
   }, [id])
 
+  const onPlaybackTime = useCallback((positionSec) => {
+    playbackSecRef.current = positionSec
+  }, [])
+
   const handlePlaybackTime = useCallback(
     (positionSec) => {
+      onPlaybackTime(positionSec)
       if (!user) return
       const now = Date.now()
       if (now - lastProgressSave.current < 15000) return
       lastProgressSave.current = now
       saveWatchProgress(id, positionSec).catch(() => {})
     },
-    [id, user]
+    [id, onPlaybackTime, user]
   )
+
+  function openShareModal() {
+    setShareOpenAtTime(playbackSecRef.current)
+    setShareOpen(true)
+  }
 
   useEffect(() => {
     if (!video?.status) return
@@ -185,13 +215,56 @@ export default function Watch() {
       enabled: canUseWatchParty && Boolean(partyId),
     })
 
-  function jumpToChapter(startSec) {
-    setSeekTo(startSec)
-    setSeekTrigger((n) => n + 1)
-    if (partyRole === 'host') {
-      broadcastPlayback({ playing: true, currentTime: startSec })
+  const applySeek = useCallback(
+    (startSec) => {
+      setSeekTo(startSec)
+      setSeekTrigger((n) => n + 1)
+      if (partyRole === 'host') {
+        broadcastPlayback({ playing: true, currentTime: startSec })
+      }
+    },
+    [broadcastPlayback, partyRole]
+  )
+
+  const onSeekTime = useCallback(
+    (startSec) => {
+      const el = playerAreaRef.current
+      if (!el) {
+        applySeek(startSec)
+        return
+      }
+      if (seekAfterScrollRef.current) {
+        clearTimeout(seekAfterScrollRef.current)
+      }
+      el.scrollIntoView({ behavior: 'smooth', block: 'start' })
+      seekAfterScrollRef.current = setTimeout(() => {
+        seekAfterScrollRef.current = null
+        applySeek(startSec)
+      }, 450)
+    },
+    [applySeek]
+  )
+
+  useEffect(() => {
+    return () => {
+      if (seekAfterScrollRef.current) clearTimeout(seekAfterScrollRef.current)
     }
+  }, [])
+
+  function jumpToChapter(startSec) {
+    onSeekTime(startSec)
   }
+
+  useEffect(() => {
+    if (urlTimeSeekDone.current) return
+    if (!video || video.isLive || video.status !== 'ready') return
+    const raw = searchParams.get('t')
+    if (raw == null || raw === '') return
+    const sec = Number.parseInt(raw, 10)
+    if (!Number.isFinite(sec) || sec < 0) return
+    urlTimeSeekDone.current = true
+    applySeek(sec)
+    }, [video, searchParams, applySeek])
 
   async function handleStartWatchParty() {
     if (!user || !canUseWatchParty) return
@@ -239,6 +312,30 @@ export default function Watch() {
       refreshComments()
     } catch {
       /* ignore */
+    }
+  }
+
+  async function handleVideoReaction(direction) {
+    if (!user) return
+    if (reactionBusy) return
+    setReactionBusy(true)
+    try {
+      const data = await voteVideoReaction(id, direction)
+      const patch = data?.video ?? data ?? {}
+      setVideo((v) =>
+        v
+          ? {
+              ...v,
+              likeCount: patch.likeCount ?? v.likeCount,
+              dislikeCount: patch.dislikeCount ?? v.dislikeCount,
+              viewerVote: patch.viewerVote ?? v.viewerVote,
+            }
+          : v
+      )
+    } catch {
+      /* ignore */
+    } finally {
+      setReactionBusy(false)
     }
   }
 
@@ -375,7 +472,10 @@ export default function Watch() {
         <CustomVideoPlayer
           className="player"
           src={src}
+          videoId={id}
           poster={video.thumb || undefined}
+          previewStrip={video.previewStrip || undefined}
+          previewStripSegments={video.previewStripSegments}
           qualities={qualities}
           quality={quality}
           onQualityChange={setQuality}
@@ -403,16 +503,25 @@ export default function Watch() {
     </div>
   )
 
+  const playerArea = (
+    <div
+      ref={playerAreaRef}
+      className={theater ? 'watch-theater-stage watch-player-area' : 'watch-player-area'}
+    >
+      <div className={theater ? 'watch-theater-inner' : 'watch-player-area__inner'}>
+        {playerShell}
+      </div>
+    </div>
+  )
+
   return (
     <Layout wide watchMode>
       <div className={`watch-page${theater ? ' watch-page--theater' : ''}`}>
-        <div className={theater ? 'watch-theater-stage watch-player-area' : 'watch-player-area'}>
-          <div className={theater ? 'watch-theater-inner' : 'watch-player-area__inner'}>
-            {playerShell}
-          </div>
-        </div>
+        {theater ? <div className="watch-theater-dim" aria-hidden /> : null}
+        {theater ? playerArea : null}
 
         <div className="watch-body">
+          {!theater ? playerArea : null}
           <div className="watch-primary">
             {video.channelAnnouncement?.trim() ? (
               <div className="watch-announcement" role="alert">
@@ -448,29 +557,38 @@ export default function Watch() {
                     </button>
                   ) : null}
                   <div className="engagement">
-                    <div className="engage-group" title="Reactions are demo-only and are not saved">
+                    <div className="engage-group">
                       <button
                         type="button"
-                        className="engage-btn"
-                        aria-label="Like (demo only, not saved)"
-                        title="Coming soon"
-                        onClick={() => {}}
+                        className={`engage-btn${video.viewerVote === 1 ? ' engage-btn--active' : ''}`}
+                        aria-label="Like"
+                        aria-pressed={video.viewerVote === 1}
+                        disabled={reactionBusy}
+                        onClick={() => handleVideoReaction('up')}
                       >
                         <IconThumbUp />
-                        <span>Like</span>
+                        <span>
+                          Like
+                          {(video.likeCount ?? 0) > 0
+                            ? ` ${formatCompactCount(video.likeCount)}`
+                            : ''}
+                        </span>
                       </button>
                       <span className="engage-divider" aria-hidden />
                       <button
                         type="button"
-                        className="engage-btn engage-btn--icon"
-                        aria-label="Dislike (demo only, not saved)"
-                        title="Coming soon"
-                        onClick={() => {}}
+                        className={`engage-btn engage-btn--icon${
+                          video.viewerVote === -1 ? ' engage-btn--active' : ''
+                        }`}
+                        aria-label="Dislike"
+                        aria-pressed={video.viewerVote === -1}
+                        disabled={reactionBusy}
+                        onClick={() => handleVideoReaction('down')}
                       >
                         <IconThumbDown />
                       </button>
                     </div>
-                    <button type="button" className="engage-btn">
+                    <button type="button" className="engage-btn" onClick={openShareModal}>
                       <IconShare />
                       <span>Share</span>
                     </button>
@@ -625,6 +743,7 @@ export default function Watch() {
                   comment={c}
                   canReply={!!user}
                   canVote={!!user}
+                  onSeekTime={onSeekTime}
                   onReply={(commentId) => {
                     setReplyTo(commentId)
                     setText('')
@@ -654,11 +773,43 @@ export default function Watch() {
         </aside>
         </div>
       </div>
+      {shareOpen && video ? (
+        <ShareModal
+          open={shareOpen}
+          onClose={() => setShareOpen(false)}
+          videoId={id}
+          videoTitle={video.title}
+          currentTimeSec={shareOpenAtTime}
+          searchParams={searchParams}
+        />
+      ) : null}
       </Layout>
   )
 }
 
-function CommentThread({ comment, canReply, canVote, onReply, onVote, depth = 0 }) {
+function CommentBody({ body, onSeekTime }) {
+  const segments = splitCommentBody(body)
+  return (
+    <p className="comment-body">
+      {segments.map((seg, i) =>
+        seg.type === 'timecode' ? (
+          <button
+            key={`${seg.value}-${i}`}
+            type="button"
+            className="comment-timecode text-link"
+            onClick={() => onSeekTime?.(seg.seconds)}
+          >
+            {seg.value}
+          </button>
+        ) : (
+          <span key={`t-${i}`}>{seg.value}</span>
+        )
+      )}
+    </p>
+  )
+}
+
+function CommentThread({ comment, canReply, canVote, onReply, onVote, onSeekTime, depth = 0 }) {
   const score = comment.score ?? 0
   return (
     <li className={`comment-item${depth > 0 ? ' comment-item--reply' : ''}`}>
@@ -670,7 +821,7 @@ function CommentThread({ comment, canReply, canVote, onReply, onVote, depth = 0 
           {comment.author}
           <span className="stats"> · {formatRelativeTime(comment.created_at)}</span>
         </p>
-        <p className="comment-body">{comment.body}</p>
+        <CommentBody body={comment.body} onSeekTime={onSeekTime} />
         <div className="comment-actions-row">
           {canVote ? (
             <div className="comment-votes">
@@ -713,6 +864,7 @@ function CommentThread({ comment, canReply, canVote, onReply, onVote, depth = 0 
                 canVote={canVote}
                 onReply={onReply}
                 onVote={onVote}
+                onSeekTime={onSeekTime}
                 depth={depth + 1}
               />
             ))}

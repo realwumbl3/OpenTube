@@ -1,15 +1,22 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import './cv-filmstrip.css'
+import { ensurePreviewStrip as fetchPreviewStrip } from '../api'
 import {
   IconDefaultView,
   IconFullscreen,
   IconFullscreenExit,
   IconPause,
+  IconPauseRound,
   IconPlay,
+  IconPlayRound,
   IconSettings,
   IconTheater,
   IconVolume,
   IconVolumeMute,
 } from './Icons'
+
+const DEFAULT_FILMSTRIP_SEGMENTS = 10
+const FILMSTRIP_THUMB_PX = 160
 
 function formatTime(sec) {
   if (!Number.isFinite(sec) || sec < 0) return '0:00'
@@ -41,6 +48,9 @@ export function resolvePlaybackQuality(quality, qualities = []) {
 export default function CustomVideoPlayer({
   src,
   poster,
+  videoId = null,
+  previewStrip = null,
+  previewStripSegments = DEFAULT_FILMSTRIP_SEGMENTS,
   qualities = [],
   quality,
   onQualityChange,
@@ -61,10 +71,12 @@ export default function CustomVideoPlayer({
   const videoRef = useRef(null)
   const hideTimerRef = useRef(null)
   const settingsRef = useRef(null)
+  const seekWrapRef = useRef(null)
   const pendingTimeRef = useRef(null)
   const resumePlayRef = useRef(false)
   const partySeqRef = useRef(0)
   const partyApplyingRef = useRef(false)
+  const playbackFlashTimerRef = useRef(null)
 
   const [playing, setPlaying] = useState(false)
   const [currentTime, setCurrentTime] = useState(0)
@@ -77,7 +89,15 @@ export default function CustomVideoPlayer({
   const [settingsPanel, setSettingsPanel] = useState('main')
   const [isFullscreen, setIsFullscreen] = useState(false)
   const [seeking, setSeeking] = useState(false)
+  const [filmstrip, setFilmstrip] = useState(null)
+  const [activeStripUrl, setActiveStripUrl] = useState(previewStrip || null)
+  const [stripSegments, setStripSegments] = useState(
+    previewStripSegments || DEFAULT_FILMSTRIP_SEGMENTS,
+  )
+  const [stripLoading, setStripLoading] = useState(false)
   const [networkRev, setNetworkRev] = useState(0)
+  /** Brief center play/pause badge after tap or control-bar toggle */
+  const [playbackFlash, setPlaybackFlash] = useState(null)
 
   useEffect(() => {
     if (quality !== 'auto') return undefined
@@ -87,6 +107,48 @@ export default function CustomVideoPlayer({
     conn.addEventListener('change', onChange)
     return () => conn.removeEventListener('change', onChange)
   }, [quality])
+
+  useEffect(() => {
+    setActiveStripUrl(previewStrip || null)
+    setStripSegments(previewStripSegments || DEFAULT_FILMSTRIP_SEGMENTS)
+  }, [previewStrip, previewStripSegments])
+
+  useEffect(() => {
+    if (isLive || !videoId || activeStripUrl) return undefined
+    let cancelled = false
+    let pollTimer
+
+    const finish = (url, segments) => {
+      if (cancelled) return
+      setActiveStripUrl(url)
+      setStripSegments(segments || DEFAULT_FILMSTRIP_SEGMENTS)
+      setStripLoading(false)
+    }
+
+    setStripLoading(true)
+    const poll = async () => {
+      try {
+        const data = await fetchPreviewStrip(videoId)
+        if (cancelled) return
+        if (data?.ready && data.url) {
+          finish(data.url, data.segments)
+          return
+        }
+        if (data?.reason === 'no_source' || data?.reason === 'live') {
+          setStripLoading(false)
+          return
+        }
+        pollTimer = setTimeout(poll, 2000)
+      } catch {
+        if (!cancelled) pollTimer = setTimeout(poll, 2500)
+      }
+    }
+    poll()
+    return () => {
+      cancelled = true
+      if (pollTimer) clearTimeout(pollTimer)
+    }
+  }, [videoId, isLive, activeStripUrl])
 
   const effectiveQuality = resolvePlaybackQuality(quality, qualities)
   void networkRev
@@ -222,8 +284,18 @@ export default function CustomVideoPlayer({
   useEffect(() => {
     return () => {
       if (hideTimerRef.current) clearTimeout(hideTimerRef.current)
+      if (playbackFlashTimerRef.current) clearTimeout(playbackFlashTimerRef.current)
     }
   }, [])
+
+  function pulsePlaybackFlash(kind) {
+    if (playbackFlashTimerRef.current) clearTimeout(playbackFlashTimerRef.current)
+    setPlaybackFlash({ kind, tick: Date.now() })
+    playbackFlashTimerRef.current = setTimeout(() => {
+      setPlaybackFlash(null)
+      playbackFlashTimerRef.current = null
+    }, 720)
+  }
 
   function togglePlay() {
     const v = videoRef.current
@@ -231,6 +303,7 @@ export default function CustomVideoPlayer({
     const willPlay = v.paused
     if (willPlay) v.play()
     else v.pause()
+    pulsePlaybackFlash(willPlay ? 'play' : 'pause')
     if (
       partyRole === 'host' &&
       onPartyPlaybackAction &&
@@ -240,12 +313,59 @@ export default function CustomVideoPlayer({
     }
   }
 
+  const updateFilmstripFromRatio = useCallback(
+    (ratio, seekBarWidth) => {
+      if (!duration || duration <= 0) {
+        setFilmstrip(null)
+        return
+      }
+      const segments = Math.max(1, stripSegments)
+      const clamped = Math.min(1, Math.max(0, ratio))
+      const time = clamped * duration
+      const segment =
+        segments <= 1
+          ? 0
+          : Math.min(
+              segments - 1,
+              Math.floor(clamped * segments + 1e-6),
+            )
+      let displayPct = clamped * 100
+      if (seekBarWidth > 0) {
+        const halfPct = (FILMSTRIP_THUMB_PX / 2 / seekBarWidth) * 100
+        displayPct = Math.min(100 - halfPct, Math.max(halfPct, displayPct))
+      }
+      setFilmstrip({ pct: displayPct, time, segment, segments })
+    },
+    [duration, stripSegments],
+  )
+
+  const updateFilmstrip = useCallback(
+    (clientX) => {
+      const wrap = seekWrapRef.current
+      if (!wrap || !duration) {
+        setFilmstrip(null)
+        return
+      }
+      const rect = wrap.getBoundingClientRect()
+      if (!rect.width) return
+      const ratio = (clientX - rect.left) / rect.width
+      updateFilmstripFromRatio(ratio, rect.width)
+    },
+    [duration, updateFilmstripFromRatio],
+  )
+
   function onSeekInput(e) {
     const val = parseFloat(e.target.value)
     setCurrentTime(val)
+    if (duration > 0) {
+      const wrap = seekWrapRef.current
+      const width = wrap?.getBoundingClientRect().width || 0
+      updateFilmstripFromRatio(val / duration, width)
+    }
   }
 
   function onSeekCommit(e) {
+    setFilmstrip(null)
     if (partyRole === 'follower') {
       setSeeking(false)
       return
@@ -323,18 +443,77 @@ export default function CustomVideoPlayer({
       ) : null}
 
       <div className="cv-player__center-hit" aria-hidden>
-        {!playing && (
-          <button type="button" className="cv-player__big-play" aria-label="Play">
-            <IconPlay />
-          </button>
-        )}
+        {playbackFlash ? (
+          <div
+            key={playbackFlash.tick}
+            className={`cv-player__playback-badge cv-player__playback-badge--${playbackFlash.kind}`}
+          >
+            <span className="cv-player__playback-badge-ring" />
+            <span className="cv-player__playback-badge-icon">
+              {playbackFlash.kind === 'play' ? <IconPlayRound /> : <IconPauseRound />}
+            </span>
+          </div>
+        ) : null}
+        {!playing && !playbackFlash ? (
+          <button
+            type="button"
+            className="cv-player__big-play cv-player__big-play--idle"
+            aria-label="Play"
+            onClick={togglePlay}
+          >
+            <span className="cv-player__playback-badge-ring" aria-hidden />
+            <span className="cv-player__playback-badge-icon cv-player__playback-badge-icon--idle">
+              <IconPlayRound />
+            </span>
+            </button>
+        ) : null}
       </div>
 
       <div className="cv-player__gradient" aria-hidden />
 
       <div className="cv-player__controls">
         {!isLive ? (
-          <div className="cv-player__seek-wrap">
+          <div
+            ref={seekWrapRef}
+            className="cv-player__seek-wrap"
+            onMouseMove={(e) => updateFilmstrip(e.clientX)}
+            onMouseLeave={() => {
+              if (!seeking) setFilmstrip(null)
+            }}
+          >
+            {filmstrip ? (
+              <div
+                className={`cv-filmstrip${
+                  stripLoading && !activeStripUrl ? ' cv-filmstrip--loading' : ''
+                }`}
+                style={{ left: `${filmstrip.pct}%` }}
+                aria-hidden
+              >
+                <div
+                  className="cv-filmstrip__thumb"
+                  style={
+                    activeStripUrl
+                      ? {
+                          backgroundImage: `url(${activeStripUrl})`,
+                          backgroundSize: `${(filmstrip.segments || stripSegments) * 100}% 100%`,
+                          backgroundPosition: `${
+                            (filmstrip.segments || stripSegments) <= 1
+                              ? 0
+                              : (filmstrip.segment /
+                                  ((filmstrip.segments || stripSegments) - 1)) *
+                                100
+                          }% 0`,
+                        }
+                      : undefined
+                  }
+                >
+                  {stripLoading && !activeStripUrl ? (
+                    <span className="cv-filmstrip__thumb-loading" aria-hidden />
+                  ) : null}
+                </div>
+                <span className="cv-filmstrip__time">{formatTime(filmstrip.time)}</span>
+              </div>
+            ) : null}
             <div className="cv-player__seek-buffer" style={{ width: `${bufferPct}%` }} />
             <div className="cv-player__seek-played" style={{ width: `${progress}%` }} />
             <input
@@ -345,14 +524,21 @@ export default function CustomVideoPlayer({
               step={0.1}
               value={currentTime}
               onChange={onSeekInput}
-              onMouseDown={() => {
-                if (partyRole !== 'follower') setSeeking(true)
+              onMouseDown={(e) => {
+                if (partyRole !== 'follower') {
+                  setSeeking(true)
+                  updateFilmstrip(e.clientX)
+                }
               }}
               onMouseUp={onSeekCommit}
               onTouchStart={() => {
                 if (partyRole !== 'follower') setSeeking(true)
               }}
               onTouchEnd={onSeekCommit}
+              onTouchMove={(e) => {
+                const touch = e.touches[0]
+                if (touch) updateFilmstrip(touch.clientX)
+              }}
               disabled={partyRole === 'follower'}
               aria-label="Seek"
             />

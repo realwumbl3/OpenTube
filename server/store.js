@@ -19,6 +19,7 @@ const empty = () => ({
     video_variants: [],
     comments: [],
     comment_votes: [],
+    video_votes: [],
     subscriptions: [],
     watch_history: [],
     watch_later: [],
@@ -56,6 +57,7 @@ if (fs.existsSync(dbFile)) {
 }
 if (!state.meta) state.meta = { demo_seeded: false }
 if (!state.comment_votes) state.comment_votes = []
+if (!state.video_votes) state.video_votes = []
 if (!state.watch_later) state.watch_later = []
 if (!state.live_streams) state.live_streams = []
 if (!state.video_poll_votes) state.video_poll_votes = []
@@ -81,6 +83,13 @@ export function ensureVideoSubtitleLanguages() {
 
 ensureVideoSubtitleLanguages()
 
+function getNextScheduledUploadPublic(at) {
+  if (!at) return null
+  const d = new Date(at)
+  if (Number.isNaN(d.getTime()) || d <= new Date()) return null
+  return d.toISOString()
+}
+
 function persist() {
   const tmpFile = path.join(dataDir, `db.json.tmp.${process.pid}`)
   const payload = JSON.stringify(state, null, 2)
@@ -101,6 +110,16 @@ export const DEFAULT_USER_ID = 'user-default'
 export function getUserById(id) {
   return state.users.find((u) => u.id === id)
 }
+
+function ensureDefaultChannelScheduledUploadDemo() {
+  const u = getUserById(DEFAULT_USER_ID)
+  if (!u || u.next_scheduled_upload_at) return
+  const d = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000)
+  u.next_scheduled_upload_at = d.toISOString()
+  persist()
+}
+
+ensureDefaultChannelScheduledUploadDemo()
 
 export function getUserBySession(token) {
   const u = state.users.find((x) => x.session_token === token)
@@ -182,20 +201,32 @@ export function setVideoFailed(id) {
   persist()
 }
 
-export function setVideoReady(id, thumbPath, durationSec) {
+export function setVideoReady(id, thumbPath, durationSec, previewStripPath = null) {
   const v = state.videos.find((x) => x.id === id)
   if (v) {
     v.status = 'ready'
     v.thumb_path = thumbPath
     v.duration_sec = durationSec
+    if (previewStripPath) v.preview_strip_path = previewStripPath
   }
   persist()
 }
 
+export function setPreviewStripPath(id, previewStripPath) {
+  const v = state.videos.find((x) => x.id === id)
+  if (!v) return false
+  v.preview_strip_path = previewStripPath
+  persist()
+  return true
+}
+
 export function createVideo({ id, userId, title, description, privacy = 'public' }) {
-  const allowed = ['public', 'unlisted', 'private']
-  const p = allowed.includes(privacy) ? privacy : 'public'
-  state.videos.push({
+    const allowed = ['public', 'unlisted', 'private']
+    const p = allowed.includes(privacy) ? privacy : 'public'
+    void import('./aggressiveLog.js').then(({ alog }) => {
+      alog('store', 'createVideo persisted', { id, userId, title, privacy: p })
+    })
+    state.videos.push({
     id,
     user_id: userId,
     title,
@@ -366,6 +397,39 @@ export function setCommentVote(commentId, userId, direction) {
   }
   persist()
   return commentToPublic(comment, userId)
+}
+
+export function videoVoteStats(videoId, viewerUserId = null) {
+  let likeCount = 0
+  let dislikeCount = 0
+  let viewerVote = 0
+  for (const v of state.video_votes) {
+    if (v.video_id !== videoId) continue
+    if (v.vote === 1) likeCount += 1
+    else if (v.vote === -1) dislikeCount += 1
+    if (viewerUserId && v.user_id === viewerUserId) viewerVote = v.vote
+  }
+  return { likeCount, dislikeCount, viewerVote }
+}
+
+export function setVideoVote(videoId, userId, direction) {
+  const video = getVideoById(videoId)
+  if (!video) return null
+  const want = direction === 'down' ? -1 : 1
+  const idx = state.video_votes.findIndex(
+    (v) => v.video_id === videoId && v.user_id === userId
+  )
+  if (idx >= 0) {
+    if (state.video_votes[idx].vote === want) {
+      state.video_votes.splice(idx, 1)
+    } else {
+      state.video_votes[idx].vote = want
+    }
+  } else {
+    state.video_votes.push({ video_id: videoId, user_id: userId, vote: want })
+  }
+  persist()
+  return videoVoteStats(videoId, userId)
 }
 
 export function listComments(videoId, viewerUserId = null) {
@@ -620,22 +684,25 @@ export function getActiveChannelAnnouncement(userId) {
     return getActiveChannelAnnouncement(userId)
   }
 
-  export function getPublicChannel(userId, viewerUserId = null) {
-    const u = getUserById(userId)
-    if (!u) return null
-    const isOwner = viewerUserId === userId
-    return {
-      id: u.id,
-      displayName: u.display_name,
-      username: u.username,
-      theme: getChannelTheme(u),
-      badges: getChannelBadges(userId),
-      stats: getChannelStats(userId),
-      isOwner,
-      announcement: isOwner ? getActiveChannelAnnouncement(userId) : null,
-      liveStream: getActiveLiveStreamForUser(userId),
-    }
+export function getPublicChannel(userId, viewerUserId = null) {
+  const u = getUserById(userId)
+  if (!u) return null
+  const isOwner = viewerUserId === userId
+  const nextScheduledUpload = getNextScheduledUploadPublic(u.next_scheduled_upload_at)
+  return {
+    id: u.id,
+    displayName: u.display_name,
+    username: u.username,
+    theme: getChannelTheme(u),
+    badges: getChannelBadges(userId),
+    stats: getChannelStats(userId),
+    isOwner,
+    announcement: isOwner ? getActiveChannelAnnouncement(userId) : null,
+    liveStream: getActiveLiveStreamForUser(userId),
+    ...(nextScheduledUpload ? { nextScheduledUpload } : {}),
+    ...(isOwner ? { scheduledUploadAt: u.next_scheduled_upload_at || null } : {}),
   }
+}
 
   export function getActiveLiveStreamForUser(userId) {
     return state.live_streams.find((s) => s.user_id === userId && s.status === 'live') || null
@@ -780,7 +847,22 @@ export function getActiveChannelAnnouncement(userId) {
     return state.watch_later.some((w) => w.user_id === userId && w.video_id === videoId)
   }
 
-  export function setChannelTheme(userId, theme) {
+export function setNextScheduledUpload(userId, scheduledAt) {
+  const u = getUserById(userId)
+  if (!u) return null
+  if (scheduledAt == null || scheduledAt === '') {
+    delete u.next_scheduled_upload_at
+    persist()
+    return { scheduledAt: null }
+  }
+  const d = new Date(scheduledAt)
+  if (Number.isNaN(d.getTime())) return false
+  u.next_scheduled_upload_at = d.toISOString()
+  persist()
+  return { scheduledAt: u.next_scheduled_upload_at }
+}
+
+export function setChannelTheme(userId, theme) {
     const u = getUserById(userId)
     if (!u) return null
     const next = getChannelTheme(u)
@@ -1031,6 +1113,38 @@ export function setUserQuickSwitch(userId, value) {
   persist()
 }
 
+function publicWebOrigin() {
+  return (
+    process.env.PUBLIC_WEB_ORIGIN ||
+    `http://localhost:${process.env.VITE_DEV_PORT || '3000'}`
+  )
+}
+
+/** Writes DEFAULT_LOGIN_URL.txt and prints the magic link (dev). */
+export function announceDefaultLoginUrl() {
+  const row = getUserById(DEFAULT_USER_ID)
+  if (!row?.magic_login_token) return null
+
+  const webOrigin = publicWebOrigin()
+  const magic = row.magic_login_token
+  const url = `${webOrigin}/login/${magic}`
+  const apiUrl = `${webOrigin}/api/auth/magic/${magic}`
+  const loginPath = path.join(root, 'DEFAULT_LOGIN_URL.txt')
+  const lines = [
+    'Instant login for the default account (open in browser while the app is running):',
+    '',
+    url,
+    '',
+    'API via Vite proxy (sets session cookie on the app origin):',
+    apiUrl,
+  ]
+  fs.writeFileSync(loginPath, lines.join('\n'), 'utf8')
+  console.log('\n=== DEFAULT LOGIN URL ===')
+  console.log(url)
+  console.log('(also saved to DEFAULT_LOGIN_URL.txt)\n')
+  return { url, apiUrl }
+}
+
 export function ensureDefaultUser() {
   let row = getUserById(DEFAULT_USER_ID)
   if (row) return row
@@ -1048,21 +1162,7 @@ export function ensureDefaultUser() {
   })
   persist()
 
-  const webOrigin = process.env.PUBLIC_WEB_ORIGIN || 'http://localhost:5880'
-  const loginPath = path.join(root, 'DEFAULT_LOGIN_URL.txt')
-  const url = `${webOrigin}/login/${magic}`
-  const lines = [
-    'Instant login for the default account (open in browser while the app is running):',
-    '',
-    url,
-    '',
-    'API via Vite proxy (sets session cookie on the app origin):',
-    `${webOrigin}/api/auth/magic/${magic}`,
-  ]
-  fs.writeFileSync(loginPath, lines.join('\n'), 'utf8')
-  console.log('\n=== DEFAULT LOGIN URL ===')
-  console.log(url)
-  console.log('(also saved to DEFAULT_LOGIN_URL.txt)\n')
+  announceDefaultLoginUrl()
 
   return getUserById(DEFAULT_USER_ID)
 }

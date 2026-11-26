@@ -9,6 +9,7 @@ build/
 # Local app data (JSON DB, uploads, generated login links)
 data/
 storage/
+.ffmpeg-bin/
 DEFAULT_LOGIN_URL.txt
 
 # Environment and secrets

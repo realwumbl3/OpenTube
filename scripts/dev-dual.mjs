@@ -1,11 +1,13 @@
 /**
  * Start Vite first (stdio inherit), then the API — avoids concurrently startup overhead.
+ * Local dev: no VITE_HMR_CLIENT_PORT (Vite auto-detects HMR); use `npm run dev:docker` in Kgent/Docker.
  */
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { platform } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { serverWatchArgv } from './server-watch-args.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const isWin = platform() === 'win32';
@@ -33,18 +35,24 @@ function shutdown(code = 0) {
 process.on('SIGINT', () => shutdown(0));
 process.on('SIGTERM', () => shutdown(0));
 
+const devEnv = {
+  ...process.env,
+  AGGRESSIVE_LOG: process.env.AGGRESSIVE_LOG ?? '1',
+  VITE_AGGRESSIVE_LOG: process.env.VITE_AGGRESSIVE_LOG ?? '1',
+};
+
 const vite = spawn(viteBin, [], {
   cwd: root,
   stdio: 'inherit',
-  env: process.env,
+  env: devEnv,
   shell: isWin,
 });
 children.push(vite);
 
-const api = spawn('node', ['server/index.js'], {
+const api = spawn('node', serverWatchArgv, {
   cwd: root,
   stdio: 'inherit',
-  env: process.env,
+  env: devEnv,
 });
 children.push(api);
 

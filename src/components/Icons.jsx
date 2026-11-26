@@ -166,10 +166,28 @@ export function IconPlay(props) {
   )
 }
 
+/** Softer corners for the center playback badge / big-play overlay. */
+export function IconPlayRound(props) {
+  return (
+    <svg viewBox="0 0 24 24" {...base} {...props}>
+      <path d="M7.8 5.25v13.5c0 .88.95 1.41 1.67.93l8.73-6.36c.65-.47.65-1.33 0-1.8l-8.73-6.36c-.72-.48-1.67.05-1.67.93z" />
+    </svg>
+  )
+}
+
 export function IconPause(props) {
   return (
     <svg viewBox="0 0 24 24" {...base} {...props}>
       <path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z" />
+    </svg>
+  )
+}
+
+export function IconPauseRound(props) {
+  return (
+    <svg viewBox="0 0 24 24" {...base} {...props}>
+      <rect x="5.25" y="4" width="5.75" height="16" rx="2.5" ry="2.5" />
+      <rect x="13" y="4" width="5.75" height="16" rx="2.5" ry="2.5" />
     </svg>
   )
 }

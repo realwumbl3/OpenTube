@@ -38,6 +38,7 @@ A lightweight YouTube-style video platform built with **React**, **Vite**, and *
 
 - **Comments** — Top-level comments and **replies** (`parentId`) on videos when signed in (`POST /api/videos/:id/comments`).
 - **Comment voting** — `POST /api/comments/:commentId/vote` with `{ "direction": "up" | "down" }`. Each comment exposes **score** (net) and **viewerVote** (`up`, `down`, or null). One vote per user per comment; repeating the same direction **removes** the vote; the opposite direction **switches** it.
+- **Video likes/dislikes** — `GET /api/videos/:id` includes **likeCount**, **dislikeCount**, and **viewerVote** (`1`, `-1`, or `0`). Signed-in viewers can react with `POST /api/videos/:id/reaction` and `{ "direction": "up" | "down" }`; same toggle rules as comment voting (repeat same direction removes; opposite switches). Response: `{ likeCount, dislikeCount, viewerVote }`.
 - **Subscribe** — Follow channels from watch or channel pages (`POST /api/channels/:userId/subscription`); the sidebar lists subscribed channels with quick navigation.
 - **Notifications** — In-app list for signed-in users (e.g. comment replies). Mark one read or all read; unread count on the header bell.
 
@@ -78,9 +79,9 @@ A lightweight YouTube-style video platform built with **React**, **Vite**, and *
 
    On Windows you can double-click **`start-app.bat`** in the project folder (installs Node via winget if needed, then starts the stack).
 
-3. Open the app — typically **http://localhost:5880** (Vite uses port 5880; set another port in `vite.config.js` if needed).
+3. Open the app — typically **http://localhost:3000** (Vite uses port 3000; set another port in `vite.config.js` if needed).
 
-4. **Sign in** — After the API starts, open **`DEFAULT_LOGIN_URL.txt`** and follow the `http://localhost:5880/login/...` link (adjust the port if needed). Use **Default Channel** for upload and creator tools.
+4. **Sign in** — After the API starts, open **`DEFAULT_LOGIN_URL.txt`** and follow the `http://localhost:3000/login/...` link (adjust the port if needed). Use **Default Channel** for upload and creator tools.
 
 5. **Upload** a video from **Upload**, then open its watch page. Refresh after processing completes to see qualities and the thumbnail.
 
@@ -89,7 +90,9 @@ A lightweight YouTube-style video platform built with **React**, **Vite**, and *
 | Command | Description |
 |---------|-------------|
 | `npm run dev` | Express API on **:3001** and Vite dev server (via `concurrently`) |
-| `npm run server` | API only |
+| `npm run server` | API only (auto-restarts on changes under `server/` during dev) |
+| `npm run server:watch` | API with `node --watch` (same reload behavior as dev) |
+| `npm run server:exec` | API once, no file-watch reload (production / one-shot) |
 | `npm run build` | Production build of the React app → `dist/` |
 | `npm run preview` | Serve the production build locally |
 | `npm run lint` | [Oxlint](https://oxc.rs/docs/guide/usage/linter.html) |
@@ -125,7 +128,7 @@ Defaults use a sample video id and magic token; override with values from `data/
 | **Video processor** (`server/videoProcessor.js`) | FFmpeg transcode + thumbnail jobs |
 | **`storage/videos/`** | Per-video folders (`original.*`, `360.mp4`, `720.mp4`, `thumb.jpg`; gitignored) |
 
-**Ports:** API **3001**; Vite **5880**.
+**Ports:** API **3001**; Vite **3000**.
 
 ## REST API
 
@@ -134,7 +137,7 @@ All JSON endpoints use `credentials: include` from the SPA unless noted. Represe
 | Area | Methods & paths |
 |------|-----------------|
 | **Auth** | `GET /api/auth/me`, `GET|POST /api/auth/magic/:token`, `POST /api/auth/logout`, `GET /api/auth/switchable`, `POST /api/auth/switch/:userId` |
-| **Videos** | `GET /api/videos` (`?q=` search), `GET /api/videos/:id` (increments views; optional `?position=` for history), `POST /api/videos/upload` (multipart: `video`, `title`, `description`, `privacy`), `PATCH /api/videos/:id/privacy`, `GET /api/videos/:id/download` |
+| **Videos** | `GET /api/videos` (`?q=` search), `GET /api/videos/:id` (increments views; optional `?position=` for history; includes like/dislike counts and viewer vote), `POST /api/videos/upload` (multipart: `video`, `title`, `description`, `privacy`), `PATCH /api/videos/:id/privacy`, `GET /api/videos/:id/download`, `POST /api/videos/:id/reaction` (`direction`: `up` or `down`, auth required) |
 | **Comments** | `GET /api/videos/:id/comments`, `POST /api/videos/:id/comments` (`body`, optional `parentId`), `POST /api/comments/:commentId/vote` (`direction`: `up` or `down`) |
 | **Channels** | `GET /api/channels/:userId`, `GET /api/channels/:userId/videos`, `GET /api/channels/:userId/comments`, `PATCH /api/channels/me/theme`, `POST /api/channels/:userId/subscription` (`subscribe`: boolean) |
 | **Feed** | `GET /api/feed/subscriptions`, `GET /api/subscriptions/channels` |
@@ -206,7 +209,7 @@ Then restart `npm run dev` as usual for full stack development.
 ## Notes & limitations
 
 - Upload size limit is **2 GB** (`limits.fileSize` in `server/index.js`).
-- Watch page **likes/dislikes** are UI-only and not stored.
+- Watch page **likes/dislikes** are persisted in `video_votes` (see **Video likes/dislikes** under Community).
 - Home category chips do not call separate APIs; they filter the current video list client-side.
 - Seeded demo videos stream from a public sample URL; **your uploads** are served from `/media` after local FFmpeg processing.
 - `package.json` lists `better-sqlite3`, but persistence is **JSON-only** in `server/store.js` (the SQLite dependency is unused).

@@ -114,7 +114,12 @@ export default function Layout({
 }) {
   const { user, logout, switchToUser } = useAuth()
   const navigate = useNavigate()
-  const [collapsed, setCollapsed] = useState(false)
+  const [collapsed, setCollapsed] = useState(
+    () => typeof window !== 'undefined' && window.matchMedia('(max-width: 900px)').matches,
+  )
+  const [isNarrow, setIsNarrow] = useState(
+    () => typeof window !== 'undefined' && window.matchMedia('(max-width: 900px)').matches,
+  )
   const [menuOpen, setMenuOpen] = useState(false)
   const [switchable, setSwitchable] = useState([])
   const [switching, setSwitching] = useState(false)
@@ -230,8 +235,20 @@ export default function Layout({
   }, [user])
 
   useEffect(() => {
+    const mq = window.matchMedia('(max-width: 900px)')
+    const update = () => setIsNarrow(mq.matches)
+    update()
+    mq.addEventListener('change', update)
+    return () => mq.removeEventListener('change', update)
+  }, [])
+
+  useEffect(() => {
     if (watchMode) setCollapsed(true)
   }, [watchMode])
+
+  useEffect(() => {
+    if (isNarrow && !watchMode) setCollapsed(true)
+  }, [isNarrow, watchMode])
 
   useEffect(() => {
     if (collapsed) setSubsOpen(false)
@@ -289,10 +306,13 @@ export default function Layout({
     }
   }, [createOpen])
 
-  const showGuideSidebar = !hideSidebar && (!watchMode || !collapsed)
+  const drawerSidebar = watchMode || isNarrow
+  const showGuideSidebar = !hideSidebar && (!drawerSidebar || !collapsed)
 
   return (
-    <div className={`app${collapsed ? ' sidebar-collapsed' : ''}${watchMode ? ' app--watch' : ''}`}>
+    <div
+      className={`app${collapsed ? ' sidebar-collapsed' : ''}${watchMode ? ' app--watch' : ''}${isNarrow ? ' app--narrow' : ''}`}
+    >
       <header className="header">
         <div className="header-left">
           <button
@@ -588,7 +608,7 @@ export default function Layout({
       </header>
 
       <div className="layout">
-        {watchMode && !collapsed ? (
+        {drawerSidebar && !collapsed ? (
           <button
             type="button"
             className="sidebar-backdrop"
@@ -606,7 +626,7 @@ export default function Layout({
         ) : null}
         {showGuideSidebar && (
           <aside
-            className={`sidebar${watchMode ? ' sidebar--watch-overlay' : ''}`}
+            className={`sidebar${drawerSidebar ? ' sidebar--watch-overlay' : ''}`}
             aria-label="Guide"
             onClick={(e) => e.stopPropagation()}
             onMouseDown={(e) => e.stopPropagation()}

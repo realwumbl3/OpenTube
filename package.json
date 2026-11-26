@@ -6,9 +6,11 @@
   "scripts": {
     "dev": "node scripts/launch-dev.mjs",
     "dev:app": "node scripts/dev-dual.mjs",
+    "dev:docker": "node scripts/dev-docker.mjs",
     "prepare:vite": "vite optimize",
     "postinstall": "vite optimize || true",
     "server": "node scripts/launch-server.mjs",
+    "server:watch": "node --watch server/index.js",
     "server:exec": "node server/index.js",
     "build": "vite build",
     "lint": "oxlint",

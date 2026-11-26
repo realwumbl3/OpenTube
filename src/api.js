@@ -1,4 +1,6 @@
-// Same origin in dev (Vite :5880 proxies /api and /media to Express :3001).
+// Same origin in dev (Vite :3000 proxies /api and /media to Express :3001).
+import { clog, clogErr } from './aggressiveLog'
+
 const API = ''
 
 const DEFAULT_TIMEOUT_MS = 30_000
@@ -20,43 +22,65 @@ export async function api(path, options = {}) {
     else userSignal.addEventListener('abort', () => controller.abort(), { once: true })
   }
 
+  const isForm = rest.body instanceof FormData
+  clog('api', 'fetch start', {
+    path,
+    method: rest.method || 'GET',
+    isForm,
+    ...(isForm && rest.body
+      ? {
+          formKeys: [...rest.body.keys()],
+          videoSize: rest.body.get('video')?.size,
+          videoName: rest.body.get('video')?.name,
+        }
+      : {}),
+  })
+  const fetchStart = Date.now()
   try {
-    const res = await fetch(`${API}${path}`, {
-      credentials: 'include',
-      ...rest,
-      signal: controller.signal,
-      headers: {
-        ...(rest.body && !(rest.body instanceof FormData)
-          ? { 'Content-Type': 'application/json' }
-          : {}),
-        ...rest.headers,
-      },
-    })
-    const text = await res.text()
-    let data = null
-    try {
-      data = text ? JSON.parse(text) : null
-    } catch {
-      data = text
-    }
-    if (!res.ok) {
-      const err = new Error(data?.error || res.statusText)
-      err.status = res.status
-      err.data = data
-      throw err
-    }
-    return data
-  } catch (err) {
-    if (err.name === 'AbortError') {
+      const res = await fetch(`${API}${path}`, {
+        credentials: 'include',
+        ...rest,
+        signal: controller.signal,
+        headers: {
+          ...(rest.body && !(rest.body instanceof FormData)
+            ? { 'Content-Type': 'application/json' }
+            : {}),
+          ...rest.headers,
+        },
+      })
+      const text = await res.text()
+      let data = null
+      try {
+        data = text ? JSON.parse(text) : null
+      } catch {
+        data = text
+      }
+      clog('api', 'fetch finish', {
+        path,
+        status: res.status,
+        ms: Date.now() - fetchStart,
+        bodyPreview: typeof data === 'object' ? data : String(data).slice(0, 200),
+      })
+      if (!res.ok) {
+        const err = new Error(data?.error || res.statusText)
+        err.status = res.status
+        err.data = data
+        clogErr('api', 'fetch error response', { path, status: res.status, data })
+        throw err
+      }
+      return data
+    } catch (err) {
+      if (err.name === 'AbortError') {
       const abortErr = new Error(timedOut ? 'Request timed out' : 'Request aborted')
       abortErr.status = timedOut ? 408 : 0
       throw abortErr
     }
+    clogErr('api', 'fetch threw', { path, err })
     throw err
-  } finally {
+    } finally {
     if (timeoutId) clearTimeout(timeoutId)
+    }
   }
-}
 
 export const getMe = () => api('/api/auth/me')
 export const loginMagic = (token) =>
@@ -68,6 +92,10 @@ export const listVideos = (q) =>
   api(`/api/videos${q ? `?q=${encodeURIComponent(q)}` : ''}`)
 export const getVideo = (id, { refresh } = {}) =>
   api(`/api/videos/${id}${refresh ? '?refresh=1' : ''}`)
+export const ensurePreviewStrip = (videoId) =>
+  api(`/api/videos/${encodeURIComponent(videoId)}/preview-strip`, {
+    timeout: 120_000,
+  })
 export const relatedVideos = (id) =>
   api(`/api/videos/${encodeURIComponent(id)}/related`)
 export const getComments = (id) => api(`/api/videos/${id}/comments`)
@@ -78,6 +106,11 @@ export const postComment = (id, body, parentId = null) =>
   })
 export const voteComment = (commentId, direction) =>
   api(`/api/comments/${commentId}/vote`, {
+    method: 'POST',
+    body: JSON.stringify({ direction }),
+  })
+export const voteVideoReaction = (videoId, direction) =>
+  api(`/api/videos/${videoId}/reaction`, {
     method: 'POST',
     body: JSON.stringify({ direction }),
   })
@@ -107,6 +140,11 @@ export const getChannelVideos = (userId) => api(`/api/channels/${userId}/videos`
 export const getChannelComments = (userId) => api(`/api/channels/${userId}/comments`)
 export const updateChannelTheme = (theme) =>
   api('/api/channels/me/theme', { method: 'PATCH', body: JSON.stringify(theme) })
+export const updateChannelScheduledUpload = (scheduledAt) =>
+  api('/api/channels/me/scheduled-upload', {
+    method: 'PATCH',
+    body: JSON.stringify({ scheduledAt }),
+  })
 export const setVideoPrivacy = (videoId, privacy) =>
   api(`/api/videos/${videoId}/privacy`, { method: 'PATCH', body: JSON.stringify({ privacy }) })
 

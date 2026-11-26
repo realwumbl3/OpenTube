@@ -4,6 +4,7 @@ import Layout from '../components/Layout'
 import CreatorStudioShell from '../components/CreatorStudioShell'
 import VideoStudioEditor from '../components/VideoStudioEditor'
 import { getChannelVideos, uploadVideo } from '../api'
+import { clog, clogErr } from '../aggressiveLog'
 import { useAuth } from '../context/AuthContext'
 import { formatRelativeTime, formatViews } from '../utils/format'
 
@@ -14,7 +15,7 @@ function videoStatus(video) {
 }
 
 export default function Upload() {
-  const { user } = useAuth()
+  const { user, loading: authLoading } = useAuth()
   const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
   const [videos, setVideos] = useState([])
@@ -63,6 +64,14 @@ export default function Upload() {
     if (!user) return
     const d = await getChannelVideos(user.id)
     setVideos(d.videos || [])
+  }
+
+  if (authLoading) {
+    return (
+      <Layout wide hideSidebar>
+        <p className="studio-panel__loading">Loading creator studio…</p>
+      </Layout>
+    )
   }
 
   if (!user) {
@@ -214,6 +223,13 @@ function UploadModal({ onClose, onSuccess }) {
     }
     setError('')
     setStatus('Uploading…')
+    clog('upload', 'submit', {
+      title,
+      privacy,
+      fileName: file.name,
+      fileSize: file.size,
+      fileType: file.type,
+    })
     const fd = new FormData()
     fd.append('video', file)
     fd.append('title', title)
@@ -221,9 +237,11 @@ function UploadModal({ onClose, onSuccess }) {
     fd.append('privacy', privacy)
     try {
       const { id } = await uploadVideo(fd)
+      clog('upload', 'submit ok', { id })
       setStatus('')
       onSuccess(id)
     } catch (err) {
+      clogErr('upload', 'submit failed', err)
       setError(err.message)
       setStatus('')
     }

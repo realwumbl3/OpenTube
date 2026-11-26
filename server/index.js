@@ -9,6 +9,7 @@ import {
     root,
     storageDir,
     DEFAULT_USER_ID,
+    announceDefaultLoginUrl,
     getUserBySession,
     getUserByMagicToken,
     listReadyVideos,
@@ -19,6 +20,8 @@ import {
     addComment,
     getCommentById,
     setCommentVote,
+    videoVoteStats,
+    setVideoVote,
     videoExists,
     createVideo,
     setVideoFailed,
@@ -60,7 +63,16 @@ import {
     setVideoPoll,
     voteVideoPoll,
 } from "./store.js";
-import { processVideo, formatDuration } from "./videoProcessor.js";
+import {
+    processVideo,
+    formatDuration,
+    configureFfmpegPaths,
+    ensurePreviewStrip,
+    PREVIEW_STRIP_SEGMENTS,
+} from "./videoProcessor.js";
+import { ensureFfmpegTools } from "./ffmpegBootstrap.js";
+import { registerPreviewStripRoute } from "./previewStripRoute.js";
+import { alog, alogErr, alogForce, isAggressiveLog } from "./aggressiveLog.js";
 import {
     touchBroadcaster,
     viewerJoinLive,
@@ -85,11 +97,54 @@ const app = express();
 const PORT = 3001;
 /** Public dev URL for the SPA; API routes on this origin are proxied to PORT. */
 const PUBLIC_WEB_ORIGIN =
-    process.env.PUBLIC_WEB_ORIGIN || "http://localhost:5880";
+    process.env.PUBLIC_WEB_ORIGIN ||
+    `http://localhost:${process.env.VITE_DEV_PORT || "3000"}`;
 
 app.use(cors({ origin: true, credentials: true }));
 app.use(cookieParser());
 app.use(express.json());
+
+if (isAggressiveLog()) {
+    alogForce("boot", "Aggressive logging ENABLED", {
+        AGGRESSIVE_LOG: process.env.AGGRESSIVE_LOG,
+        NODE_ENV: process.env.NODE_ENV,
+    });
+}
+
+process.on("unhandledRejection", (reason) => {
+    console.error("[api] unhandledRejection", reason);
+    alogErr("process", "unhandledRejection", reason);
+});
+
+process.on("uncaughtException", (err) => {
+    console.error("[api] uncaughtException", err);
+    alogErr("process", "uncaughtException", err);
+});
+
+app.use((req, res, next) => {
+    if (!isAggressiveLog()) return next();
+    const reqId = randomUUID().slice(0, 8);
+    req._aggressiveReqId = reqId;
+    const start = Date.now();
+    alog("http", "request start", {
+        reqId,
+        method: req.method,
+        url: req.originalUrl || req.url,
+        hasSession: Boolean(req.cookies?.session),
+        contentType: req.headers["content-type"],
+        contentLength: req.headers["content-length"],
+    });
+    res.on("finish", () => {
+        alog("http", "request finish", {
+            reqId,
+            method: req.method,
+            url: req.originalUrl || req.url,
+            status: res.statusCode,
+            ms: Date.now() - start,
+        });
+    });
+    next();
+});
 
 const mediaStorageRoot = path.join(root, "storage");
 
@@ -178,8 +233,19 @@ function getUserFromSession(req) {
 
 function requireAuth(req, res, next) {
     const user = getUserFromSession(req);
-    if (!user) return res.status(401).json({ error: "Not signed in" });
+    if (!user) {
+        alog("auth", "requireAuth denied", {
+            reqId: req._aggressiveReqId,
+            path: req.originalUrl || req.url,
+        });
+        return res.status(401).json({ error: "Not signed in" });
+    }
     req.user = user;
+    alog("auth", "requireAuth ok", {
+        reqId: req._aggressiveReqId,
+        userId: user.id,
+        path: req.originalUrl || req.url,
+    });
     next();
 }
 
@@ -188,16 +254,22 @@ function displayDuration(video) {
     return formatDuration(video.duration_sec);
 }
 
+function mediaPathUrl(filePath) {
+    if (!filePath) return null;
+    if (filePath.startsWith("http://") || filePath.startsWith("https://")) {
+        return filePath;
+    }
+    return `/media/${filePath.replace(/\\/g, "/").replace(/^storage\//, "")}`;
+}
+
 function thumbUrl(video) {
     if (video.status === "live") return "/favicon.svg";
-    if (!video.thumb_path) return null;
-    if (
-        video.thumb_path.startsWith("http://") ||
-        video.thumb_path.startsWith("https://")
-    ) {
-        return video.thumb_path;
-    }
-    return `/media/${video.thumb_path.replace(/\\/g, "/").replace(/^storage\//, "")}`;
+    return mediaPathUrl(video.thumb_path);
+}
+
+function previewStripUrl(video) {
+    if (video.status === "live") return null;
+    return mediaPathUrl(video.preview_strip_path);
 }
 
 function variantUrl(filePath) {
@@ -349,6 +421,19 @@ app.get("/api/videos/:id", (req, res) => {
         : false;
     const isOwner = sessionUser?.id === v.user_id;
 
+    if (
+        v.status === "ready" &&
+        !v.preview_strip_path &&
+        !v.thumb_path?.startsWith("http")
+    ) {
+        void ensurePreviewStrip(v.id).catch((err) => {
+            alogErr("previewStrip", "background ensure failed", {
+                videoId: v.id,
+                err,
+            });
+        });
+    }
+
     res.json({
         video: {
             id: v.id,
@@ -369,6 +454,8 @@ app.get("/api/videos/:id", (req, res) => {
             duration: displayDuration(v),
             durationSec: v.duration_sec,
             thumb: thumbUrl(v),
+            previewStrip: previewStripUrl(v),
+            previewStripSegments: PREVIEW_STRIP_SEGMENTS,
             sources: variants.map((vr) => ({
                 label: vr.label,
                 src: variantUrl(vr.file_path),
@@ -377,12 +464,13 @@ app.get("/api/videos/:id", (req, res) => {
             subscribed,
             chapters: getVideoChapters(v.id),
             poll: getVideoPollPublic(v.id, sessionUser?.id),
-        },
-    });
-});
+            ...videoVoteStats(v.id, sessionUser?.id),
+          },
+      });
+  });
 
-app.get("/api/videos/:id/related", (req, res) => {
-    const sessionUser = getUserFromSession(req);
+  app.get("/api/videos/:id/related", (req, res) => {
+      const sessionUser = getUserFromSession(req);
     const v = getVideoById(req.params.id);
     if (!v || v.status === "ended")
       return res.status(404).json({ error: "Not found" });
@@ -837,6 +925,24 @@ app.post("/api/comments/:commentId/vote", requireAuth, (req, res) => {
     res.json({ comment: row });
 });
 
+app.post("/api/videos/:id/reaction", requireAuth, (req, res) => {
+    const direction =
+        req.body.direction === "down"
+            ? "down"
+            : req.body.direction === "up"
+              ? "up"
+              : null;
+    if (!direction)
+        return res.status(400).json({ error: "direction must be up or down" });
+    const v = getVideoById(req.params.id);
+    if (!v || !canViewVideo(v, req.user.id)) {
+        return res.status(404).json({ error: "Video not found" });
+    }
+    const stats = setVideoVote(req.params.id, req.user.id, direction);
+    if (!stats) return res.status(404).json({ error: "Video not found" });
+    res.json({ video: stats });
+});
+
 app.post("/api/videos/:id/comments", requireAuth, (req, res) => {
     const body = (req.body.body || "").trim();
     if (!body) return res.status(400).json({ error: "Comment required" });
@@ -907,11 +1013,22 @@ const upload = multer({
         destination(req, file, cb) {
             const id = req.videoId;
             const dir = path.join(storageDir, id);
+            alog("upload", "multer destination", {
+                videoId: id,
+                dir,
+                fieldname: file.fieldname,
+            });
             fs.mkdirSync(dir, { recursive: true });
             cb(null, dir);
         },
         filename(req, file, cb) {
             const ext = path.extname(file.originalname) || ".mp4";
+            alog("upload", "multer filename", {
+                videoId: req.videoId,
+                originalname: file.originalname,
+                mimetype: file.mimetype,
+                ext,
+            });
             cb(null, `original${ext}`);
         },
     }),
@@ -920,17 +1037,78 @@ const upload = multer({
 
 app.post(
     "/api/videos/upload",
+    (req, res, next) => {
+        alog("upload", "POST /api/videos/upload entered", {
+            reqId: req._aggressiveReqId,
+            contentType: req.headers["content-type"],
+            contentLength: req.headers["content-length"],
+        });
+        next();
+    },
     requireAuth,
     (req, res, next) => {
         req.videoId = randomUUID();
+        alog("upload", "assigned videoId", {
+            reqId: req._aggressiveReqId,
+            videoId: req.videoId,
+            userId: req.user.id,
+        });
         next();
     },
-    upload.single("video"),
+    (req, res, next) => {
+        upload.single("video")(req, res, (err) => {
+            if (err) {
+                alogErr("upload", "multer failed", {
+                    reqId: req._aggressiveReqId,
+                    videoId: req.videoId,
+                    code: err.code,
+                    message: err.message,
+                    field: err.field,
+                });
+                if (err instanceof multer.MulterError) {
+                    return res
+                        .status(400)
+                        .json({ error: err.message, code: err.code });
+                }
+                return res
+                    .status(500)
+                    .json({ error: err.message || "Upload failed" });
+            }
+            alog("upload", "multer ok", {
+                reqId: req._aggressiveReqId,
+                videoId: req.videoId,
+                file: req.file
+                    ? {
+                          fieldname: req.file.fieldname,
+                          originalname: req.file.originalname,
+                          mimetype: req.file.mimetype,
+                          size: req.file.size,
+                          path: req.file.path,
+                      }
+                    : null,
+                bodyKeys: Object.keys(req.body || {}),
+                title: req.body?.title,
+                privacy: req.body?.privacy,
+            });
+            next();
+        });
+    },
     async (req, res) => {
-        if (!req.file) return res.status(400).json({ error: "No video file" });
+        if (!req.file) {
+            alog("upload", "rejected: no file", { videoId: req.videoId });
+            return res.status(400).json({ error: "No video file" });
+        }
         const title = (req.body.title || "Untitled").trim() || "Untitled";
         const description = (req.body.description || "").trim();
         const privacy = req.body.privacy || "public";
+
+        alog("upload", "createVideo", {
+            videoId: req.videoId,
+            userId: req.user.id,
+            title,
+            privacy,
+            descriptionLen: description.length,
+        });
 
         createVideo({
             id: req.videoId,
@@ -940,15 +1118,30 @@ app.post(
             privacy,
         });
 
+        alog("upload", "responding 201 processing", { videoId: req.videoId });
         res.status(201).json({ id: req.videoId, status: "processing" });
 
         const videoId = req.videoId;
+        alog("upload", "scheduling processVideo", { videoId });
         void Promise.resolve(processVideo(videoId)).catch((err) => {
             console.error("Processing failed", videoId, err);
+            alogErr("upload", "processVideo rejected", { videoId, err });
             setVideoFailed(videoId);
         });
-      },
-  );
+    },
+);
+
+app.use((err, req, res, next) => {
+    alogErr("express", "error middleware", {
+        reqId: req._aggressiveReqId,
+        path: req.originalUrl || req.url,
+        message: err?.message,
+        stack: err?.stack,
+    });
+    if (res.headersSent) return next(err);
+    const status = err.status || err.statusCode || 500;
+    res.status(status).json({ error: err?.message || "Internal error" });
+});
 
   app.get("/api/setup/login-url", (req, res) => {
       if (process.env.NODE_ENV === "production") {
@@ -961,10 +1154,24 @@ app.post(
       });
   });
 
+registerPreviewStripRoute(app, { getUserFromSession, previewStripUrl });
+
+const ffmpegTools = await ensureFfmpegTools();
+configureFfmpegPaths(ffmpegTools);
+alog("boot", "ffmpeg tools resolved", ffmpegTools);
+
 app.listen(PORT, () => {
     console.log(
         `API server http://localhost:${PORT} (ready in ${Date.now() - bootStart}ms)`,
     );
+    if (isAggressiveLog()) {
+        alogForce("boot", "API listening", {
+            port: PORT,
+            aggressiveLog: true,
+            publicWebOrigin: PUBLIC_WEB_ORIGIN,
+        });
+    }
+    announceDefaultLoginUrl();
     void import("./seed.js").then(({ ensureDemoSeed }) => {
         const seedResult = ensureDemoSeed();
         if (!seedResult.skipped) {

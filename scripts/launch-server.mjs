@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs';
 import { platform } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
+import { serverWatchArgv } from './server-watch-args.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -15,7 +16,7 @@ function depsInstalled() {
 }
 
 function runServer() {
-  const api = spawnSync('node', ['server/index.js'], { stdio: 'inherit', cwd: root });
+  const api = spawnSync('node', serverWatchArgv, { stdio: 'inherit', cwd: root });
   process.exit(api.status ?? 1);
 }
 

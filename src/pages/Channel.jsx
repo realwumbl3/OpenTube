@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import Layout from '../components/Layout'
 import VideoCard from '../components/VideoCard'
@@ -8,9 +8,51 @@ import {
   getChannelComments,
   setChannelSubscription,
   updateChannelTheme,
+  updateChannelScheduledUpload,
 } from '../api'
 import { useAuth } from '../context/AuthContext'
 import { formatRelativeTime, formatViews } from '../utils/format'
+import '../components/ChannelUploadCountdown.css'
+
+function formatCountdown(ms) {
+  const total = Math.max(0, Math.floor(ms / 1000))
+  const days = Math.floor(total / 86400)
+  const hours = Math.floor((total % 86400) / 3600)
+  const minutes = Math.floor((total % 3600) / 60)
+  const seconds = total % 60
+  const parts = []
+  if (days) parts.push(`${days}d`)
+  if (days || hours) parts.push(`${hours}h`)
+  if (days || hours || minutes) parts.push(`${minutes}m`)
+  parts.push(`${seconds}s`)
+  return parts.join(' ')
+}
+
+function isoToDatetimeLocal(iso) {
+  if (!iso) return ''
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return ''
+  const pad = (n) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
+
+function useCountdown(targetIso) {
+  const [remainingMs, setRemainingMs] = useState(null)
+  useEffect(() => {
+    if (!targetIso) {
+      setRemainingMs(null)
+      return undefined
+    }
+    const tick = () => {
+      const ms = new Date(targetIso).getTime() - Date.now()
+      setRemainingMs(ms > 0 ? ms : null)
+    }
+    tick()
+    const id = window.setInterval(tick, 1000)
+    return () => window.clearInterval(id)
+  }, [targetIso])
+  return remainingMs
+}
 
 const FONT_OPTIONS = [
   { value: 'system-ui, sans-serif', label: 'System' },
@@ -31,6 +73,8 @@ export default function Channel() {
   const [tab, setTab] = useState('videos')
   const [feedComments, setFeedComments] = useState([])
   const [loadingComments, setLoadingComments] = useState(false)
+  const [scheduledDraft, setScheduledDraft] = useState('')
+  const [savingScheduled, setSavingScheduled] = useState(false)
 
   useEffect(() => {
     getChannel(userId)
@@ -38,6 +82,7 @@ export default function Channel() {
         setChannel(d.channel)
         setSubscribed(!!d.channel?.subscribed)
         setThemeDraft(d.channel?.theme)
+        setScheduledDraft(isoToDatetimeLocal(d.channel?.scheduledUploadAt))
       })
       .catch(() => setChannel(null))
     getChannelVideos(userId)
@@ -67,6 +112,31 @@ export default function Channel() {
       setSubscribed(!!data.subscribed)
     } catch {
       setSubscribed(!next)
+    }
+  }
+
+  const countdownTarget = channel?.nextScheduledUpload || null
+  const remainingMs = useCountdown(countdownTarget)
+  const countdownLabel = useMemo(() => {
+    if (remainingMs == null) return null
+    return formatCountdown(remainingMs)
+  }, [remainingMs])
+
+  async function saveScheduledUpload(scheduledAt) {
+    if (!channel?.isOwner) return
+    setSavingScheduled(true)
+    try {
+      const data = await updateChannelScheduledUpload(scheduledAt)
+      setChannel((c) => ({
+        ...c,
+        nextScheduledUpload: data.nextScheduledUpload || null,
+        scheduledUploadAt: data.scheduledAt ?? null,
+      }))
+      setScheduledDraft(isoToDatetimeLocal(data.scheduledAt))
+    } catch {
+      /* ignore */
+    } finally {
+      setSavingScheduled(false)
     }
   }
 
@@ -138,6 +208,50 @@ export default function Channel() {
             </button>
           ) : null}
         </header>
+
+        {countdownTarget && remainingMs != null ? (
+          <section className="channel-upload-countdown" aria-live="polite">
+            <p className="channel-upload-countdown__label">Next upload</p>
+            <p className="channel-upload-countdown__timer">{countdownLabel}</p>
+            <p className="channel-upload-countdown__at">
+              {new Date(countdownTarget).toLocaleString()}
+            </p>
+          </section>
+        ) : null}
+
+        {channel.isOwner ? (
+          <section className="channel-customizer" aria-labelledby="scheduled-upload-heading">
+            <h2 id="scheduled-upload-heading">Scheduled upload</h2>
+            <form
+              className="channel-upload-countdown-form"
+              onSubmit={(e) => {
+                e.preventDefault()
+                const iso = scheduledDraft ? new Date(scheduledDraft).toISOString() : null
+                void saveScheduledUpload(iso)
+              }}
+            >
+              <label>
+                Next upload at
+                <input
+                  type="datetime-local"
+                  value={scheduledDraft}
+                  onChange={(e) => setScheduledDraft(e.target.value)}
+                />
+              </label>
+              <button type="submit" className="btn-primary" disabled={savingScheduled}>
+                {savingScheduled ? 'Saving…' : 'Save schedule'}
+              </button>
+              <button
+                type="button"
+                className="btn-ghost"
+                disabled={savingScheduled || (!scheduledDraft && !channel.scheduledUploadAt)}
+                onClick={() => void saveScheduledUpload(null)}
+              >
+                Clear
+              </button>
+            </form>
+          </section>
+        ) : null}
 
         {channel.isOwner ? (
           <section className="channel-customizer" aria-labelledby="theme-heading">
