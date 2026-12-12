@@ -1,9 +1,13 @@
+/** Compact count with a pluralised noun, e.g. formatCount(1500, 'view') → "1.5K views". */
+export function formatCount(n, noun) {
+  const v = n == null || Number.isNaN(Number(n)) ? 0 : Number(n)
+  if (v < 1000) return `${v} ${noun}${v === 1 ? '' : 's'}`
+  if (v < 1_000_000) return `${(v / 1000).toFixed(v < 10_000 ? 1 : 0).replace(/\.0$/, '')}K ${noun}s`
+  return `${(v / 1_000_000).toFixed(1).replace(/\.0$/, '')}M ${noun}s`
+}
+
 export function formatViews(n) {
-  if (n == null || Number.isNaN(Number(n))) return '0 views'
-  const v = Number(n)
-  if (v < 1000) return `${v} view${v === 1 ? '' : 's'}`
-  if (v < 1_000_000) return `${(v / 1000).toFixed(v < 10_000 ? 1 : 0).replace(/\.0$/, '')}K views`
-  return `${(v / 1_000_000).toFixed(1).replace(/\.0$/, '')}M views`
+  return formatCount(n, 'view')
 }
 
 export function formatRelativeTime(iso) {

@@ -631,7 +631,7 @@ export default function Watch() {
                 onClick={() => setDescOpen((o) => !o)}
               >
                 <span className="desc-stats">
-                  {formatViews(video.views)} views · {formatRelativeTime(video.createdAt)}
+                  {formatViews(video.views)} · {formatRelativeTime(video.createdAt)}
                 </span>
                 {video.description ? (
                   <p className={`watch-desc${descOpen ? '' : ' watch-desc--clamp'}`}>{video.description}</p>
