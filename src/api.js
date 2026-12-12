@@ -92,9 +92,15 @@ export const listVideos = (q) =>
   api(`/api/videos${q ? `?q=${encodeURIComponent(q)}` : ''}`)
 export const getVideo = (id, { refresh } = {}) =>
   api(`/api/videos/${id}${refresh ? '?refresh=1' : ''}`)
-export const ensurePreviewStrip = (videoId) =>
+/**
+ * Ask the server for the seek-bar preview sprite, generating it on demand.
+ * Resolves `{ ready, url, segments }` or `{ ready: false, reason }`; a 503 means
+ * generation failed (the server negatively caches that for a few minutes).
+ */
+export const ensurePreviewStrip = (videoId, { signal } = {}) =>
   api(`/api/videos/${encodeURIComponent(videoId)}/preview-strip`, {
     timeout: 120_000,
+    signal,
   })
 export const relatedVideos = (id) =>
   api(`/api/videos/${encodeURIComponent(id)}/related`)
@@ -143,7 +149,8 @@ export const updateChannelTheme = (theme) =>
 export const updateChannelScheduledUpload = (scheduledAt) =>
   api('/api/channels/me/scheduled-upload', {
     method: 'PATCH',
-    body: JSON.stringify({ scheduledAt }),
+    // Always send the key: the server treats a missing scheduledAt as a bad request.
+    body: JSON.stringify({ scheduledAt: scheduledAt ?? null }),
   })
 export const setVideoPrivacy = (videoId, privacy) =>
   api(`/api/videos/${videoId}/privacy`, { method: 'PATCH', body: JSON.stringify({ privacy }) })

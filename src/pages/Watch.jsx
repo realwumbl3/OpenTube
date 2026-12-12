@@ -796,7 +796,8 @@ function CommentBody({ body, onSeekTime }) {
           <button
             key={`${seg.value}-${i}`}
             type="button"
-            className="comment-timecode text-link"
+            className="comment-timecode"
+            aria-label={`Jump to ${seg.value}`}
             onClick={() => onSeekTime?.(seg.seconds)}
           >
             {seg.value}

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import Layout from '../components/Layout'
 import VideoCard from '../components/VideoCard'
@@ -12,21 +12,7 @@ import {
 } from '../api'
 import { useAuth } from '../context/AuthContext'
 import { formatRelativeTime, formatViews } from '../utils/format'
-import '../components/ChannelUploadCountdown.css'
-
-function formatCountdown(ms) {
-  const total = Math.max(0, Math.floor(ms / 1000))
-  const days = Math.floor(total / 86400)
-  const hours = Math.floor((total % 86400) / 3600)
-  const minutes = Math.floor((total % 3600) / 60)
-  const seconds = total % 60
-  const parts = []
-  if (days) parts.push(`${days}d`)
-  if (days || hours) parts.push(`${hours}h`)
-  if (days || hours || minutes) parts.push(`${minutes}m`)
-  parts.push(`${seconds}s`)
-  return parts.join(' ')
-}
+import ChannelUploadCountdown from '../components/ChannelUploadCountdown'
 
 function isoToDatetimeLocal(iso) {
   if (!iso) return ''
@@ -34,24 +20,6 @@ function isoToDatetimeLocal(iso) {
   if (Number.isNaN(d.getTime())) return ''
   const pad = (n) => String(n).padStart(2, '0')
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
-}
-
-function useCountdown(targetIso) {
-  const [remainingMs, setRemainingMs] = useState(null)
-  useEffect(() => {
-    if (!targetIso) {
-      setRemainingMs(null)
-      return undefined
-    }
-    const tick = () => {
-      const ms = new Date(targetIso).getTime() - Date.now()
-      setRemainingMs(ms > 0 ? ms : null)
-    }
-    tick()
-    const id = window.setInterval(tick, 1000)
-    return () => window.clearInterval(id)
-  }, [targetIso])
-  return remainingMs
 }
 
 const FONT_OPTIONS = [
@@ -75,20 +43,28 @@ export default function Channel() {
   const [loadingComments, setLoadingComments] = useState(false)
   const [scheduledDraft, setScheduledDraft] = useState('')
   const [savingScheduled, setSavingScheduled] = useState(false)
+  const [scheduleError, setScheduleError] = useState('')
+  const [scheduleStatus, setScheduleStatus] = useState('')
+
+  const applyChannel = useCallback((c) => {
+    setChannel(c)
+    setSubscribed(!!c?.subscribed)
+    setThemeDraft(c?.theme)
+    setScheduledDraft(isoToDatetimeLocal(c?.nextScheduledUpload ? c?.scheduledUploadAt : null))
+  }, [])
 
   useEffect(() => {
     getChannel(userId)
       .then((d) => {
-        setChannel(d.channel)
-        setSubscribed(!!d.channel?.subscribed)
-        setThemeDraft(d.channel?.theme)
-        setScheduledDraft(isoToDatetimeLocal(d.channel?.scheduledUploadAt))
+        applyChannel(d.channel)
+        setScheduleError('')
+        setScheduleStatus('')
       })
       .catch(() => setChannel(null))
     getChannelVideos(userId)
       .then((d) => setVideos(d.videos || []))
       .catch(() => setVideos([]))
-  }, [userId])
+  }, [userId, applyChannel])
 
   useEffect(() => {
     if (tab !== 'comments') return
@@ -115,26 +91,23 @@ export default function Channel() {
     }
   }
 
-  const countdownTarget = channel?.nextScheduledUpload || null
-  const remainingMs = useCountdown(countdownTarget)
-  const countdownLabel = useMemo(() => {
-    if (remainingMs == null) return null
-    return formatCountdown(remainingMs)
-  }, [remainingMs])
-
   async function saveScheduledUpload(scheduledAt) {
-    if (!channel?.isOwner) return
+    if (!channel?.isOwner || savingScheduled) return
+    setScheduleError('')
+    setScheduleStatus('')
+    if (scheduledAt && new Date(scheduledAt).getTime() <= Date.now()) {
+      setScheduleError('Pick a time in the future.')
+      return
+    }
     setSavingScheduled(true)
     try {
-      const data = await updateChannelScheduledUpload(scheduledAt)
-      setChannel((c) => ({
-        ...c,
-        nextScheduledUpload: data.nextScheduledUpload || null,
-        scheduledUploadAt: data.scheduledAt ?? null,
-      }))
-      setScheduledDraft(isoToDatetimeLocal(data.scheduledAt))
-    } catch {
-      /* ignore */
+      await updateChannelScheduledUpload(scheduledAt)
+      // Re-fetch so the page reflects exactly what visitors will see.
+      const d = await getChannel(userId)
+      applyChannel(d.channel)
+      setScheduleStatus(scheduledAt ? 'Schedule saved.' : 'Schedule cleared.')
+    } catch (err) {
+      setScheduleError(err?.message || 'Could not save the schedule. Try again.')
     } finally {
       setSavingScheduled(false)
     }
@@ -209,47 +182,77 @@ export default function Channel() {
           ) : null}
         </header>
 
-        {countdownTarget && remainingMs != null ? (
-          <section className="channel-upload-countdown" aria-live="polite">
-            <p className="channel-upload-countdown__label">Next upload</p>
-            <p className="channel-upload-countdown__timer">{countdownLabel}</p>
-            <p className="channel-upload-countdown__at">
-              {new Date(countdownTarget).toLocaleString()}
-            </p>
-          </section>
-        ) : null}
+        <ChannelUploadCountdown
+          key={channel.nextScheduledUpload || 'none'}
+          targetIso={channel.nextScheduledUpload || null}
+          channelName={channel.displayName}
+        />
 
         {channel.isOwner ? (
           <section className="channel-customizer" aria-labelledby="scheduled-upload-heading">
             <h2 id="scheduled-upload-heading">Scheduled upload</h2>
+            <p className="channel-upload-countdown-form__hint" id="scheduled-upload-hint">
+              {channel.nextScheduledUpload
+                ? 'Visitors see a countdown to this time on your channel.'
+                : channel.scheduledUploadAt
+                  ? 'Your last scheduled time has passed. Set a new one to show a countdown.'
+                  : 'Set a time to show visitors a countdown to your next upload.'}
+            </p>
             <form
               className="channel-upload-countdown-form"
+              aria-busy={savingScheduled}
               onSubmit={(e) => {
                 e.preventDefault()
-                const iso = scheduledDraft ? new Date(scheduledDraft).toISOString() : null
-                void saveScheduledUpload(iso)
+                if (!scheduledDraft) {
+                  setScheduleError('Choose a date and time, or use Clear to remove the schedule.')
+                  return
+                }
+                const d = new Date(scheduledDraft)
+                if (Number.isNaN(d.getTime())) {
+                  setScheduleError('That date is not valid.')
+                  return
+                }
+                void saveScheduledUpload(d.toISOString())
               }}
             >
-              <label>
+              <label htmlFor="scheduled-upload-input">
                 Next upload at
                 <input
+                  id="scheduled-upload-input"
                   type="datetime-local"
                   value={scheduledDraft}
-                  onChange={(e) => setScheduledDraft(e.target.value)}
+                  aria-describedby={`scheduled-upload-hint${scheduleError ? ' scheduled-upload-error' : ''}`}
+                  aria-invalid={scheduleError ? true : undefined}
+                  disabled={savingScheduled}
+                  onChange={(e) => {
+                    setScheduledDraft(e.target.value)
+                    setScheduleError('')
+                    setScheduleStatus('')
+                  }}
                 />
               </label>
-              <button type="submit" className="btn-primary" disabled={savingScheduled}>
-                {savingScheduled ? 'Saving…' : 'Save schedule'}
-              </button>
-              <button
-                type="button"
-                className="btn-ghost"
-                disabled={savingScheduled || (!scheduledDraft && !channel.scheduledUploadAt)}
-                onClick={() => void saveScheduledUpload(null)}
-              >
-                Clear
-              </button>
+              <div className="channel-upload-countdown-form__actions">
+                <button type="submit" className="btn-primary" disabled={savingScheduled}>
+                  {savingScheduled ? 'Saving…' : 'Save schedule'}
+                </button>
+                <button
+                  type="button"
+                  className="btn-primary btn-primary--ghost"
+                  disabled={savingScheduled || (!scheduledDraft && !channel.scheduledUploadAt)}
+                  onClick={() => void saveScheduledUpload(null)}
+                >
+                  Clear
+                </button>
+              </div>
             </form>
+            {scheduleError ? (
+              <p id="scheduled-upload-error" className="channel-upload-countdown-form__error" role="alert">
+                {scheduleError}
+              </p>
+            ) : null}
+            <p className="channel-upload-countdown-form__status" role="status">
+              {scheduleStatus}
+            </p>
           </section>
         ) : null}
 

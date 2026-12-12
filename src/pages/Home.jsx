@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import Layout from '../components/Layout'
 import VideoCard from '../components/VideoCard'
+import VideoGridSkeleton from '../components/VideoGridSkeleton'
 import { Link } from 'react-router-dom'
 import { getWatchLater, listLiveStreams, listVideos } from '../api'
 import { useAuth } from '../context/AuthContext'
@@ -13,25 +14,6 @@ const CATEGORIES = [
   { id: 'music', label: 'Music' },
   { id: 'gaming', label: 'Gaming' },
 ]
-
-function SkeletonGrid() {
-  return (
-    <section className="video-grid" aria-busy="true" aria-label="Loading videos">
-      {Array.from({ length: 8 }, (_, i) => (
-        <div key={i} className="skeleton-card">
-          <div className="skeleton-thumb shimmer" />
-          <div className="skeleton-meta">
-            <div className="skeleton-avatar shimmer" />
-            <div className="skeleton-lines">
-              <div className="skeleton-line shimmer" />
-              <div className="skeleton-line short shimmer" />
-            </div>
-          </div>
-        </div>
-      ))}
-    </section>
-  )
-}
 
 export default function Home() {
   const [search, setSearch] = useState('')
@@ -157,7 +139,7 @@ export default function Home() {
         </section>
       ) : null}
       {loading ? (
-        <SkeletonGrid />
+        <VideoGridSkeleton />
       ) : filtered.length === 0 ? (
         <div className="empty-state">
           <h2>

@@ -9,6 +9,8 @@ export default function History() {
   const { user } = useAuth()
   const [items, setItems] = useState([])
   const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [reloadKey, setReloadKey] = useState(0)
 
   useEffect(() => {
     if (!user) {
@@ -20,10 +22,14 @@ export default function History() {
     setLoading(true)
     getWatchHistory()
       .then((data) => {
-        if (!cancelled) setItems(data.history || [])
+        if (cancelled) return
+        setItems(data.history || [])
+        setError('')
       })
-      .catch(() => {
-        if (!cancelled) setItems([])
+      .catch((err) => {
+        if (cancelled) return
+        setItems([])
+        setError(err?.message || 'Could not load your history.')
       })
       .finally(() => {
         if (!cancelled) setLoading(false)
@@ -31,7 +37,7 @@ export default function History() {
     return () => {
       cancelled = true
     }
-  }, [user])
+  }, [user, reloadKey])
 
   if (!user) {
     return (
@@ -51,7 +57,15 @@ export default function History() {
         <p className="stats">Videos you watched recently, with when you last viewed them</p>
       </header>
       {loading ? (
-        <p className="empty-state">Loading…</p>
+        <p className="empty-state" role="status">Loading your history…</p>
+      ) : error ? (
+        <div className="empty-state" role="alert">
+          <h2>Couldn’t load watch history</h2>
+          <p>{error}</p>
+          <button type="button" className="btn-primary" onClick={() => setReloadKey((k) => k + 1)}>
+            Try again
+          </button>
+        </div>
       ) : items.length === 0 ? (
         <div className="empty-state">
           <h2>No watch history</h2>
@@ -64,7 +78,12 @@ export default function History() {
         <ul className="history-list">
           {items.map((entry) => (
             <li key={`${entry.video.id}-${entry.watchedAt}`} className="history-item">
-              <Link to={`/watch/${entry.video.id}`} className="history-item__link">
+              <Link
+                to={`/watch/${entry.video.id}${
+                  entry.positionSec > 0 ? `?t=${Math.floor(entry.positionSec)}` : ''
+                }`}
+                className="history-item__link"
+              >
                 <div className="thumb-wrap thumb-wrap--compact">
                   {entry.video.thumb ? (
                     <img src={entry.video.thumb} alt="" className="thumb" loading="lazy" />
@@ -78,7 +97,7 @@ export default function History() {
                   <p className="stats">
                     Watched {formatRelativeTime(entry.watchedAt)}
                     {entry.positionSec > 0
-                      ? ` · stopped at ${formatTimestamp(entry.positionSec)}`
+                      ? ` · resume at ${formatTimestamp(entry.positionSec)}`
                       : ''}
                   </p>
                 </div>

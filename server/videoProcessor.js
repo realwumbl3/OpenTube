@@ -195,6 +195,10 @@ export async function generatePreviewStrip(videoId) {
   if (!video || video.status === 'live') {
     return { ok: false, reason: 'not_found' }
   }
+  // processVideo writes the strip itself; don't race it or run ffmpeg on failed uploads.
+  if (video.status !== 'ready') {
+    return { ok: false, reason: 'not_ready' }
+  }
   const dir = path.join(storageDir, videoId)
   const outPath = path.join(dir, 'preview-strip.jpg')
   if (fs.existsSync(outPath)) {
@@ -219,11 +223,27 @@ export async function generatePreviewStrip(videoId) {
   }
 }
 
+/** Failed ffmpeg runs are remembered briefly so hover retries don't respawn ffmpeg. */
+const STRIP_FAILURE_TTL_MS = 5 * 60 * 1000
+const stripFailures = new Map()
+
 export function ensurePreviewStrip(videoId) {
   if (stripJobs.has(videoId)) return stripJobs.get(videoId)
-  const job = generatePreviewStrip(videoId).finally(() => {
-    stripJobs.delete(videoId)
-  })
+  const failedAt = stripFailures.get(videoId)
+  if (failedAt && Date.now() - failedAt < STRIP_FAILURE_TTL_MS) {
+    return Promise.resolve({ ok: false, reason: 'ffmpeg_error', cached: true })
+  }
+  stripFailures.delete(videoId)
+  const job = generatePreviewStrip(videoId)
+    .then((result) => {
+      if (!result.ok && result.reason === 'ffmpeg_error') {
+        stripFailures.set(videoId, Date.now())
+      }
+      return result
+    })
+    .finally(() => {
+      stripJobs.delete(videoId)
+    })
   stripJobs.set(videoId, job)
   return job
 }

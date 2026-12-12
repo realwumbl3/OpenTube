@@ -113,13 +113,13 @@ export function getUserById(id) {
 
 function ensureDefaultChannelScheduledUploadDemo() {
   const u = getUserById(DEFAULT_USER_ID)
-  if (!u || u.next_scheduled_upload_at) return
+  // Seed once only: if the owner later clears the schedule, don't re-seed on restart.
+  if (!u || u.next_scheduled_upload_at || u.scheduled_upload_demo_seeded) return
+  u.scheduled_upload_demo_seeded = true
   const d = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000)
   u.next_scheduled_upload_at = d.toISOString()
   persist()
 }
-
-ensureDefaultChannelScheduledUploadDemo()
 
 export function getUserBySession(token) {
   const u = state.users.find((x) => x.session_token === token)
@@ -847,19 +847,40 @@ export function getPublicChannel(userId, viewerUserId = null) {
     return state.watch_later.some((w) => w.user_id === userId && w.video_id === videoId)
   }
 
+/**
+ * Set or clear a channel's next scheduled upload.
+ * Returns null if the user is missing, { error } for invalid input,
+ * otherwise { scheduledAt, nextScheduledUpload }.
+ */
+const MAX_SCHEDULE_AHEAD_MS = 366 * 24 * 60 * 60 * 1000
+
 export function setNextScheduledUpload(userId, scheduledAt) {
   const u = getUserById(userId)
   if (!u) return null
   if (scheduledAt == null || scheduledAt === '') {
     delete u.next_scheduled_upload_at
+    u.scheduled_upload_demo_seeded = true
     persist()
-    return { scheduledAt: null }
+    return { scheduledAt: null, nextScheduledUpload: null }
+  }
+  const validType =
+    (typeof scheduledAt === 'string' && scheduledAt.length <= 64) ||
+    (typeof scheduledAt === 'number' && Number.isFinite(scheduledAt))
+  if (!validType) {
+    return { error: 'scheduledAt must be an ISO date string, epoch milliseconds, or null' }
   }
   const d = new Date(scheduledAt)
-  if (Number.isNaN(d.getTime())) return false
+  if (Number.isNaN(d.getTime())) return { error: 'Invalid date' }
+  if (d.getTime() <= Date.now()) return { error: 'Scheduled time must be in the future' }
+  if (d.getTime() > Date.now() + MAX_SCHEDULE_AHEAD_MS) {
+    return { error: 'Scheduled time must be within one year' }
+  }
   u.next_scheduled_upload_at = d.toISOString()
   persist()
-  return { scheduledAt: u.next_scheduled_upload_at }
+  return {
+    scheduledAt: u.next_scheduled_upload_at,
+    nextScheduledUpload: getNextScheduledUploadPublic(u.next_scheduled_upload_at),
+  }
 }
 
 export function setChannelTheme(userId, theme) {
@@ -1168,3 +1189,5 @@ export function ensureDefaultUser() {
 }
 
 ensureDefaultUser()
+// Must run after ensureDefaultUser(): on a fresh db the default channel doesn't exist earlier.
+ensureDefaultChannelScheduledUploadDemo()

@@ -42,6 +42,7 @@ import {
     unreadNotificationCount,
     getPublicChannel,
     setChannelTheme,
+    setNextScheduledUpload,
     listChannelVideos,
     listRelatedVideos,
     listChannelCommentFeed,
@@ -150,8 +151,13 @@ const mediaStorageRoot = path.join(root, "storage");
 
 function resolveMediaRelativePath(urlPath) {
     const raw = (urlPath || "").split("?")[0];
-    const rel = decodeURIComponent(raw.replace(/^\//, ""));
-    if (!rel || rel.includes("..")) return null;
+    let rel;
+    try {
+        rel = decodeURIComponent(raw.replace(/^\//, ""));
+    } catch {
+        return null; // malformed %-escape
+    }
+    if (!rel || rel.includes("..") || rel.includes("\0")) return null;
     const abs = path.normalize(path.join(mediaStorageRoot, rel));
     if (
         abs !== mediaStorageRoot &&
@@ -192,6 +198,12 @@ app.use("/media", (req, res) => {
     }
     const stat = fs.statSync(resolved.abs);
     const contentType = mediaContentType(resolved.abs);
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    if ((v.privacy || "public") === "private") {
+        // Owner-only media (variants, thumbs, preview strips) must never sit in shared caches.
+        res.setHeader("Cache-Control", "private, no-store");
+        res.setHeader("Vary", "Cookie");
+    }
     const range = req.headers.range;
     if (range) {
         const match = /^bytes=(\d*)-(\d*)$/.exec(range);
@@ -552,6 +564,18 @@ app.patch("/api/channels/me/theme", requireAuth, (req, res) => {
     const theme = setChannelTheme(req.user.id, req.body || {});
     if (!theme) return res.status(404).json({ error: "Channel not found" });
     res.json({ theme });
+});
+
+app.patch("/api/channels/me/scheduled-upload", requireAuth, (req, res) => {
+    // Require the key explicitly so an empty/malformed body can't silently clear the schedule.
+    const body = req.body;
+    if (!body || typeof body !== "object" || Array.isArray(body) || !("scheduledAt" in body)) {
+        return res.status(400).json({ error: "scheduledAt is required (use null to clear)" });
+    }
+    const result = setNextScheduledUpload(req.user.id, body.scheduledAt);
+    if (!result) return res.status(404).json({ error: "Channel not found" });
+    if (result.error) return res.status(400).json({ error: result.error });
+    res.json(result);
 });
 
 app.patch("/api/channels/me/announcement", requireAuth, (req, res) => {
@@ -1131,6 +1155,9 @@ app.post(
     },
 );
 
+// Registered before the error middleware so thrown errors still get a JSON response.
+registerPreviewStripRoute(app, { getUserFromSession, previewStripUrl });
+
 app.use((err, req, res, next) => {
     alogErr("express", "error middleware", {
         reqId: req._aggressiveReqId,
@@ -1154,7 +1181,6 @@ app.use((err, req, res, next) => {
       });
   });
 
-registerPreviewStripRoute(app, { getUserFromSession, previewStripUrl });
 
 const ffmpegTools = await ensureFfmpegTools();
 configureFfmpegPaths(ffmpegTools);

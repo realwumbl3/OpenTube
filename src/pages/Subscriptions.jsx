@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import Layout from '../components/Layout'
 import VideoCard from '../components/VideoCard'
+import VideoGridSkeleton from '../components/VideoGridSkeleton'
 import { listSubscriptionFeed, listSubscribedChannels } from '../api'
 import { useAuth } from '../context/AuthContext'
 import { formatViews } from '../utils/format'
@@ -85,7 +86,11 @@ export default function Subscriptions() {
       </nav>
       {error ? <p className="form-error">{error}</p> : null}
       {loading ? (
-        <p className="empty-state">Loading…</p>
+        tab === 'channels' ? (
+          <p className="empty-state" role="status">Loading your subscriptions…</p>
+        ) : (
+          <VideoGridSkeleton label="Loading subscription videos" />
+        )
       ) : tab === 'channels' ? (
         channels.length === 0 ? (
           <div className="empty-state">
