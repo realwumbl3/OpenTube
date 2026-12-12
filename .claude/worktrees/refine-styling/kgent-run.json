@@ -1,0 +1,32 @@
+{
+  "actions": {
+    "Start app (Windows)": {
+      "command": ".\\start-app.bat",
+      "description": "Ensure Node is installed, then start the API and Vite dev stack."
+    },
+    "Dev (API + Vite)": {
+      "command": "npm run dev",
+      "description": "Run Express on :3001 and the Vite dev server (typically :3000)."
+    },
+    "API only": {
+      "command": "npm run server",
+      "description": "Start the Express API with auto-restart on server file changes."
+    },
+    "Build": {
+      "command": "npm run build",
+      "description": "Production build of the React app into dist/."
+    },
+    "Preview build": {
+      "command": "npm run preview",
+      "description": "Serve the production build locally for a quick check."
+    },
+    "Lint": {
+      "command": "npm run lint",
+      "description": "Run Oxlint on the project source."
+    },
+    "Install dependencies": {
+      "command": "npm install",
+      "description": "Install npm packages (runs vite optimize via postinstall)."
+    }
+  }
+}
