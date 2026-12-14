@@ -4726,3 +4726,44 @@ a.channel-avatar.channel-link:hover {
     transform: none;
   }
 }
+
+/* ---- Mobile: keep the page exactly viewport-wide ----
+   The header's fixed min-widths (200px each side + search margins) made the
+   page ~620px wide on phones, so browsers loaded zoomed-out/in and the
+   background stopped short at the original viewport edge. */
+.app {
+  overflow-x: clip;
+}
+
+@media (max-width: 720px) {
+  .app {
+    --space-page-x: 12px;
+  }
+
+  .header {
+    gap: 8px;
+  }
+
+  .header-left,
+  .header-right {
+    min-width: 0;
+    gap: 4px;
+    flex-shrink: 0;
+  }
+
+  .feed {
+    padding-top: 16px;
+  }
+}
+
+@media (max-width: 520px) {
+  .logo-word,
+  .header-hint {
+    display: none;
+  }
+
+  .header-right .icon-btn {
+    width: 36px;
+    height: 36px;
+  }
+}
