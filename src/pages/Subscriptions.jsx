@@ -5,7 +5,7 @@ import VideoCard from '../components/VideoCard'
 import VideoGridSkeleton from '../components/VideoGridSkeleton'
 import { listSubscriptionFeed, listSubscribedChannels } from '../api'
 import { useAuth } from '../context/AuthContext'
-import { formatViews } from '../utils/format'
+import { formatCount, formatViews } from '../utils/format'
 
 export default function Subscriptions() {
   const { user } = useAuth()
@@ -110,8 +110,8 @@ export default function Subscriptions() {
                 <span className="subs-channel-card__name">{ch.displayName}</span>
                 <span className="stats">@{ch.username}</span>
                 <span className="stats">
-                  {formatViews(ch.stats?.videoCount || 0)} videos ·{' '}
-                  {formatViews(ch.stats?.totalViews || 0)} views
+                  {formatCount(ch.stats?.videoCount, 'video')} ·{' '}
+                  {formatViews(ch.stats?.totalViews)}
                 </span>
               </Link>
             ))}

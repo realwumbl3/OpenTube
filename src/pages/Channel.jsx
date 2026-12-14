@@ -11,7 +11,7 @@ import {
   updateChannelScheduledUpload,
 } from '../api'
 import { useAuth } from '../context/AuthContext'
-import { formatRelativeTime, formatViews } from '../utils/format'
+import { formatCount, formatRelativeTime, formatViews } from '../utils/format'
 import ChannelUploadCountdown from '../components/ChannelUploadCountdown'
 
 function isoToDatetimeLocal(iso) {
@@ -158,8 +158,8 @@ export default function Channel() {
           <div className="channel-page__info">
             <h1 className="channel-page__title">{channel.displayName}</h1>
             <p className="stats">
-              @{channel.username} · {formatViews(channel.stats?.videoCount || 0)} videos ·{' '}
-              {formatViews(channel.stats?.totalViews || 0)} views
+              @{channel.username} · {formatCount(channel.stats?.videoCount, 'video')} ·{' '}
+              {formatViews(channel.stats?.totalViews)}
             </p>
             {channel.badges?.length > 0 ? (
               <ul className="channel-badges" aria-label="Channel badges">
