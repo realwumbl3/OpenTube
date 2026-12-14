@@ -7,7 +7,8 @@ import { existsSync } from 'node:fs';
 import { platform } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { serverWatchArgv } from './server-watch-args.mjs';
+import { serverWatchArgv, API_PORT } from './server-watch-args.mjs';
+import { freePorts } from './free-ports.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const isWin = platform() === 'win32';
@@ -19,6 +20,9 @@ if (!existsSync(viteBin)) {
 }
 
 console.log('[dev] Starting Vite, then API…');
+
+// Kill anything already on the Vite / API ports (e.g. a previous run) so we can remount.
+await freePorts([Number(process.env.VITE_DEV_PORT) || 3000, API_PORT], '[dev]');
 
 const children = [];
 let exiting = false;

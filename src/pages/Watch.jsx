@@ -518,10 +518,11 @@ export default function Watch() {
     <Layout wide watchMode>
       <div className={`watch-page${theater ? ' watch-page--theater' : ''}`}>
         {theater ? <div className="watch-theater-dim" aria-hidden /> : null}
-        {theater ? playerArea : null}
+        {/* Same tree position in both modes so toggling theater never remounts the
+            player (which would reset playback). CSS rearranges the layout. */}
+        {playerArea}
 
         <div className="watch-body">
-          {!theater ? playerArea : null}
           <div className="watch-primary">
             {video.channelAnnouncement?.trim() ? (
               <div className="watch-announcement" role="alert">

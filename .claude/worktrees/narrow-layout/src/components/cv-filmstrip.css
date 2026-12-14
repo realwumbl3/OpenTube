@@ -1,0 +1,123 @@
+/* Seek-bar preview ("filmstrip") shown on hover, drag and keyboard seek.
+   Horizontal position is set in px via inline transform by CustomVideoPlayer. */
+.cv-filmstrip {
+  position: absolute;
+  left: 0;
+  bottom: 100%;
+  margin-bottom: 10px;
+  pointer-events: none;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  will-change: transform;
+  animation: cv-filmstrip-in 0.12s ease-out;
+}
+
+@keyframes cv-filmstrip-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* Must stay in sync with FILMSTRIP_THUMB_PX and the server's 160x90 tiles. */
+.cv-filmstrip__thumb {
+  box-sizing: border-box;
+  width: 160px;
+  height: 90px;
+  border-radius: 4px;
+  border: 2px solid #fff;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.55);
+  background-color: #000;
+  background-repeat: no-repeat;
+  overflow: hidden;
+}
+
+.cv-filmstrip--loading .cv-filmstrip__thumb {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background-color: rgba(20, 20, 20, 0.92);
+}
+
+.cv-filmstrip__thumb-loading {
+  width: 24px;
+  height: 24px;
+  border: 2px solid rgba(255, 255, 255, 0.35);
+  border-top-color: #fff;
+  border-radius: 50%;
+  animation: cv-filmstrip-spin 0.7s linear infinite;
+}
+
+@keyframes cv-filmstrip-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.cv-filmstrip__time {
+  padding: 2px 6px;
+  border-radius: 2px;
+  background: rgba(0, 0, 0, 0.85);
+  color: #fff;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+/* Fallback when no sprite can be produced: timestamp chip only. */
+.cv-filmstrip--time-only .cv-filmstrip__time {
+  padding: 4px 8px;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+/* Lighter fill from the start of the bar to the hover point. */
+.cv-player__seek-hover {
+  position: absolute;
+  left: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  height: 3px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.4);
+  pointer-events: none;
+}
+
+.cv-player__seek-wrap.is-seeking .cv-player__seek::-webkit-slider-thumb,
+.cv-player__seek:focus-visible::-webkit-slider-thumb {
+  opacity: 1;
+}
+
+.cv-player__seek:focus-visible {
+  outline: none;
+}
+
+.cv-player__seek:focus-visible::-webkit-slider-runnable-track {
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.6);
+}
+
+/* Firefox equivalent: without it the outline removal above hides focus entirely. */
+.cv-player__seek:focus-visible::-moz-range-track {
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.6);
+}
+
+/* Keep touch scrubs from being cancelled by page panning (pointercancel). */
+.cv-player__seek {
+  touch-action: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cv-filmstrip {
+    animation: none;
+  }
+
+  .cv-filmstrip__thumb-loading {
+    animation-duration: 2s;
+  }
+}

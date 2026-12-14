@@ -30,6 +30,7 @@ case "$CMD" in
     exec node scripts/dev-dual.mjs
     ;;
   server)
+    node --input-type=module -e "const { freePorts } = await import('./scripts/free-ports.mjs'); const { API_PORT } = await import('./scripts/server-watch-args.mjs'); await freePorts([API_PORT], '[server]');"
     exec node --watch server/index.js
     ;;
   *)

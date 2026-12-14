@@ -1290,12 +1290,18 @@ a.channel-avatar.channel-link:hover {
   background: linear-gradient(to bottom, rgba(0, 0, 0, 0.35), transparent 180px);
 }
 
+/* Default view: player and body are siblings (same DOM as theater mode); the
+   body is flattened with display: contents so player / primary / sidebar are
+   all placed on this grid. */
 .watch-page:not(.watch-page--theater) {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 402px;
-  grid-template-areas: 'main sidebar';
+  grid-template-rows: auto 1fr;
+  grid-template-areas:
+    'player sidebar'
+    'main sidebar';
   column-gap: 24px;
-  row-gap: 0;
+  row-gap: 16px;
   align-items: start;
   max-width: 1706px;
   margin: 0 auto;
@@ -1308,6 +1314,8 @@ a.channel-avatar.channel-link:hover {
 }
 
 .watch-page:not(.watch-page--theater) .watch-player-area {
+  grid-area: player;
+  min-width: 0;
   background: transparent;
   container-type: inline-size;
   container-name: watch-player;
@@ -1322,18 +1330,11 @@ a.channel-avatar.channel-link:hover {
 }
 
 .watch-page:not(.watch-page--theater) .watch-body {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  grid-area: main;
-  min-width: 0;
-  width: 100%;
-  padding: 0;
-  max-width: none;
-  margin: 0;
+  display: contents;
 }
 
 .watch-page:not(.watch-page--theater) .watch-primary {
+  grid-area: main;
   min-width: 0;
 }
 
@@ -1379,6 +1380,13 @@ a.channel-avatar.channel-link:hover {
   position: relative;
   z-index: 102;
   box-shadow: 0 24px 48px rgba(0, 0, 0, 0.45);
+}
+
+/* Keep the title/channel row above the stage's drop shadow (z-index 102),
+   otherwise the shadow paints over and dims the text just below the player. */
+.watch-page--theater .watch-body {
+  position: relative;
+  z-index: 103;
 }
 
 .watch-theater-inner {
@@ -2115,14 +2123,22 @@ a.channel-avatar.channel-link:hover {
   flex-wrap: wrap;
 }
 
+.watch-actions-bar .channel-row {
+  flex: 1 1 200px;
+  max-width: 100%;
+  min-width: 0;
+}
+
 @media (max-width: 720px) {
   .watch-actions-bar {
     flex-direction: column;
     align-items: stretch;
   }
 
+  /* Column layout: a 200px flex-basis would become height here. */
   .watch-actions-bar .channel-row {
     width: 100%;
+    flex: 0 0 auto;
   }
 
   .watch-actions-bar__end {
@@ -2133,13 +2149,8 @@ a.channel-avatar.channel-link:hover {
   .watch-actions-bar__end .engagement {
     flex-wrap: wrap;
     width: 100%;
+    justify-content: flex-start;
   }
-}
-
-.watch-actions-bar .channel-row {
-  flex: 1 1 200px;
-  max-width: 100%;
-  min-width: 0;
 }
 
 .channel-row {
@@ -2884,8 +2895,10 @@ a.channel-avatar.channel-link:hover {
 
 @media (max-width: 1100px) {
   .watch-page:not(.watch-page--theater) {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto;
     grid-template-areas:
+      'player'
       'main'
       'sidebar';
     padding: 16px 16px 48px;

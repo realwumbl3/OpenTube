@@ -3,7 +3,8 @@ import { existsSync } from 'node:fs';
 import { platform } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
-import { serverWatchArgv } from './server-watch-args.mjs';
+import { serverWatchArgv, API_PORT } from './server-watch-args.mjs';
+import { freePorts } from './free-ports.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -15,7 +16,8 @@ function depsInstalled() {
   return existsSync(path.join(root, 'node_modules', 'express'));
 }
 
-function runServer() {
+async function runServer() {
+  await freePorts([API_PORT], '[server]');
   const api = spawnSync('node', serverWatchArgv, { stdio: 'inherit', cwd: root });
   process.exit(api.status ?? 1);
 }
@@ -23,7 +25,7 @@ function runServer() {
 const forceBootstrap = process.env.FORCE_BOOTSTRAP === '1';
 
 if (!forceBootstrap && nodeAvailable() && depsInstalled()) {
-  runServer();
+  await runServer();
 }
 
 if (platform() === 'win32') {
@@ -33,7 +35,7 @@ if (platform() === 'win32') {
     { stdio: 'inherit', cwd: root },
   );
   if (r.status !== 0) process.exit(r.status ?? 1);
-  runServer();
+  await runServer();
 }
 
 const sh = spawnSync('bash', [path.join(root, 'scripts', 'run.sh'), 'server'], {

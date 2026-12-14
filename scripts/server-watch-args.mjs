@@ -5,3 +5,6 @@
  */
 export const serverWatchArgv = ['--watch', 'server/index.js'];
 export const serverExecArgv = ['server/index.js'];
+
+/** Port the Express API listens on (see server/index.js). */
+export const API_PORT = 3001;

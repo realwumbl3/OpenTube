@@ -6,7 +6,8 @@ import { existsSync } from 'node:fs';
 import { platform } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { serverWatchArgv } from './server-watch-args.mjs';
+import { serverWatchArgv, API_PORT } from './server-watch-args.mjs';
+import { freePorts } from './free-ports.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const isWin = platform() === 'win32';
@@ -37,6 +38,9 @@ console.log(
   dockerEnv.VITE_HMR_CLIENT_PORT,
   dockerEnv.VITE_USE_POLLING,
 );
+
+// Kill anything already on the Vite / API ports (e.g. a previous run) so we can remount.
+await freePorts([Number(viteDevPort), API_PORT], '[dev:docker]');
 
 const children = [];
 let exiting = false;
